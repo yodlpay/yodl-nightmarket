@@ -91,6 +91,9 @@ const USDC: Record<number, `0x${string}`> = {
  */
 const SOLANA_USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 
+/** The same bound `api/client.ts` puts on every request. */
+const SOLANA_RPC_TIMEOUT_MS = 10_000;
+
 /** USDC is six decimals on both. Not read from the chain: that would be a second call. */
 const USDC_DECIMALS = 6;
 
@@ -171,9 +174,9 @@ export function useBalance(
 
   const solana = useQuery({
     queryKey: BALANCE_KEY(SOLANA_CHAIN_ID, solanaAddress),
-    queryFn: () => {
+    queryFn: ({ signal }) => {
       if (!solanaAddress) throw new Error('Wallet not connected');
-      return readSolanaUsdc(solanaAddress);
+      return readSolanaUsdc(solanaAddress, signal);
     },
     enabled: solanaAddress !== null,
   });
@@ -207,17 +210,32 @@ export function useBalance(
  * with no USDC account yet has no entries, which sums to zero — a read that
  * succeeded, not a failure.
  */
-async function readSolanaUsdc(owner: string): Promise<bigint> {
-  const response = await fetch(env.solanaRpcUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'getTokenAccountsByOwner',
-      params: [owner, { mint: SOLANA_USDC }, { encoding: 'jsonParsed' }],
-    }),
-  });
+async function readSolanaUsdc(owner: string, cancelled: AbortSignal): Promise<bigint> {
+  // A deadline, like every request in `api/client.ts`, so a stalled RPC ends as
+  // "Balance unavailable" instead of a pull that never stops spinning. Joined
+  // to the query's own signal by hand: React Native's AbortSignal has no `any`.
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const deadline = setTimeout(abort, SOLANA_RPC_TIMEOUT_MS);
+  cancelled.addEventListener('abort', abort);
+
+  let response: Response;
+  try {
+    response = await fetch(env.solanaRpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'getTokenAccountsByOwner',
+        params: [owner, { mint: SOLANA_USDC }, { encoding: 'jsonParsed' }],
+      }),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(deadline);
+    cancelled.removeEventListener('abort', abort);
+  }
   if (!response.ok) throw new Error(`Solana RPC answered ${response.status}`);
 
   const body = (await response.json()) as {
