@@ -24,7 +24,7 @@
     "@privy-io/expo-native-extensions": "0.0.12",
     "@scure/base": "^1.2.6",
     "@tanstack/react-query": "5.101.4",
-    "@yodlpay/react-native": "^0.18.2",
+    "@yodlpay/react-native": "^0.18.3",
     "@yodlpay/react-native-eip-7702-provider": "^0.7.2",
     "expo": "~57.0.10",
     "expo-apple-authentication": "~57.0.1",

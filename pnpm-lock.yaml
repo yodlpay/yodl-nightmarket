@@ -88,8 +88,8 @@ importers:
         specifier: 5.101.4
         version: 5.101.4(react@19.2.3)
       '@yodlpay/react-native':
-        specifier: ^0.18.2
-        version: 0.18.2(react-native-webview@13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        specifier: ^0.18.3
+        version: 0.18.3(react-native-webview@13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       '@yodlpay/react-native-eip-7702-provider':
         specifier: ^0.7.2
         version: 0.7.2(react-native-get-random-values@1.11.0(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3)))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(typescript@6.0.3)(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))
@@ -1741,8 +1741,8 @@ packages:
       react-native-get-random-values: '>=1.11.0'
       viem: '>=2.55.0'
 
-  '@yodlpay/react-native@0.18.2':
-    resolution: {integrity: sha512-ZxfLLw+JXdhtBcPoK+MeYq00CSbn7T0NgYJ8nVmv2zRYWPrMASLmxEiF7d0KlxTaZZqjie4f4HwiLyphIAif7Q==}
+  '@yodlpay/react-native@0.18.3':
+    resolution: {integrity: sha512-tGpYCnpNpXIuar44d8JL2mFQcdnSGSNUwbmD2FAWP3DtnKmfRpO7uD/kKyNMr2rYMrL6HhKXchM06N/WDbpi7Q==}
     engines: {node: '>=18'}
     peerDependencies:
       react: ^19.2.0
@@ -5648,7 +5648,7 @@ snapshots:
       - fastslhdsa
       - typescript
 
-  '@yodlpay/react-native@0.18.2(react-native-webview@13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)':
+  '@yodlpay/react-native@0.18.3(react-native-webview@13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)':
     dependencies:
       react: 19.2.3
       react-native: 0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3)
