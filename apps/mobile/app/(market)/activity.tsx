@@ -84,7 +84,12 @@ export default function Activity() {
   const wallet = useWallet();
   const solana = useSolanaWallet();
   const feed = useFeed(wallet.address);
-  const balance = useBalance(wallet.provider, wallet.address, wallet.chainId);
+  const balance = useBalance(
+    wallet.provider,
+    wallet.address,
+    wallet.chainId,
+    solana?.address ?? null,
+  );
 
   // One list out of every page fetched so far. `pages` is append-only, so a row
   // never moves because a later page arrived — and the day grouping runs over
@@ -329,13 +334,14 @@ function dayTitle(date: Date, now: Date): string {
  *                         `tone="error"`: a failed RPC read is not a failed
  *                         payment, and `tone` picks from the screen's palette
  *                         which is the wrong one on this card anyway.
- *   read                  "$24.10" plus "USDC · Base". "$0.00" is this state,
+ *   read                  "$24.10" plus "USDC · Base + Solana". "$0.00" is this state,
  *                         not a fourth one — an empty wallet is a read that
  *                         succeeded.
  *
- * The Solana wallet is a second identity line under the first, and nothing
- * more: the balance is read on Base only, so the card names the Solana address
- * the payer can pay from without claiming to know what it holds.
+ * The Solana wallet is a second identity line under the first, and its USDC is
+ * in the hero: the payer can pay from either wallet, so "Spendable" is both. The
+ * sub-line names the networks counted rather than splitting the figure, because
+ * the card states one number and a breakdown under it would be a second hero.
  *
  * The sub-line is occupied in all three and Top up sits under it in all three,
  * so the card is one fixed height. It used to show Top up only at zero, which
@@ -366,7 +372,11 @@ function WalletCard({
   // An em dash for a value we don't have, so an unread balance and an unsettled
   // feed row say "not known" in exactly one voice.
   const hero = balance.data?.amount ?? '—';
-  const token = chain ? `USDC · ${chain}` : 'USDC';
+  // The networks in the hero, named in the order the identity lines are.
+  const counted = [chain, solanaAddress ? chainName(SOLANA_CHAIN_ID) : null]
+    .filter(Boolean)
+    .join(' + ');
+  const token = counted ? `USDC · ${counted}` : 'USDC';
 
   return (
     <Card tone="inverted" lifted>
@@ -379,7 +389,7 @@ function WalletCard({
           balance.error
             ? 'Spendable, balance unavailable'
             : balance.data
-              ? `Spendable, ${balance.data.amount} ${balance.data.token} on ${chainName(balance.data.chainId)}`
+              ? `Spendable, ${balance.data.amount} ${balance.data.token} on ${counted}`
               : 'Spendable, not known yet',
           address ? `Your wallet ${wallet}` : 'wallet connecting',
           solanaAddress ? `Your Solana wallet ${truncateAddress(solanaAddress, 8, 6)}` : null,

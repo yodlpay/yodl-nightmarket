@@ -181,7 +181,12 @@ export default function Scanner() {
   const { width } = useWindowDimensions();
   const wallet = useWallet();
   const solana = useSolanaWallet();
-  const balance = useBalance(wallet.provider, wallet.address, wallet.chainId);
+  const balance = useBalance(
+    wallet.provider,
+    wallet.address,
+    wallet.chainId,
+    solana?.address ?? null,
+  );
   // The third value is easy to miss and matters: `requestPermission` can only
   // ever show the OS dialog once Android is still willing to ask. `getPermission`
   // re-reads the current state, which is the only way to notice a change the user

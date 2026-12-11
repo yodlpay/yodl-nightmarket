@@ -49,9 +49,9 @@
  * as Privy gives it: base58 is case-sensitive, so it is never folded or
  * checksummed the way the EVM one is.
  *
- * Nothing here reads a balance or watches for the deposit. "Spendable" on the
- * scanner is the Base USDC figure, and a Solana balance would need a Solana RPC
- * the app otherwise has no use for — the hosted Yodl page reads it when paying.
+ * Nothing here reads a balance or watches for the deposit. "Spendable", on the
+ * scanner and in Activity, counts USDC on both networks, so a deposit on either
+ * shows up there.
  *
  * Presented as a sheet. It is a glance-and-dismiss surface, and
  * `fullScreenModal` is already spoken for by the hosted Yodl WebViews — a card

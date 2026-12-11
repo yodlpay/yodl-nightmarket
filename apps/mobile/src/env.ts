@@ -31,6 +31,14 @@ export const env = {
     '0x0000000000000000000000000000000000000000') as `0x${string}`,
 
   apiUrl: (read(process.env.EXPO_PUBLIC_API_URL) || 'http://localhost:8787').replace(/\/$/, ''),
+
+  /**
+   * Where the Solana USDC balance is read. Solana's public endpoint works for a
+   * demo and is rate-limited, so a real app points this at its own provider —
+   * with a read-only key, since a key in this URL ships in the bundle.
+   */
+  solanaRpcUrl:
+    read(process.env.EXPO_PUBLIC_SOLANA_RPC_URL) || 'https://api.mainnet-beta.solana.com',
 } as const;
 
 export interface MissingVariable {
