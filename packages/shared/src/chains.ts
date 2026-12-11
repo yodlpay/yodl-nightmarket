@@ -11,8 +11,14 @@
  * Everything is derived from `SUPPORTED_CHAINS` below. A chain added there is
  * added to Privy's allowlist, to the SDK's supported ids, to `chainName` and to
  * `explorerUrl` in one edit — which is the whole reason for this file.
+ *
+ * Solana is the one chain viem does not have. Its record comes from
+ * `@yodlpay/tokenlists`, Yodl's own registry, which shapes it like viem's (a
+ * `name` and a default block explorer) so the two lookups below read it the same
+ * way.
  */
 
+import { SOLANA_CHAIN } from '@yodlpay/tokenlists';
 import type { Chain } from 'viem/chains';
 import { arbitrum, base, mainnet, optimism, polygon } from 'viem/chains';
 
@@ -40,6 +46,15 @@ export const SUPPORTED_CHAIN_IDS: readonly number[] = SUPPORTED_CHAINS.map((chai
  */
 const KNOWN_CHAINS: readonly Chain[] = [...SUPPORTED_CHAINS, optimism, polygon];
 
+/**
+ * Solana mainnet's id, `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`.
+ *
+ * A CAIP-2 string rather than a number, because Solana has no EIP-155 id. It is
+ * what Yodl writes as a Solana payment's `chainId`, in the webhook and in the
+ * Payments API, so it is also what this app stores and routes by.
+ */
+export const SOLANA_CHAIN_ID = SOLANA_CHAIN.id;
+
 /** viem's chain record, or `undefined` for an id we don't carry. */
 export function chainFor(chainId: string | number): Chain | undefined {
   const id = Number(chainId);
@@ -54,7 +69,7 @@ export function chainFor(chainId: string | number): Chain | undefined {
  * "Arbitrum" this used to say, and "OP Mainnet" rather than "Optimism".
  */
 export function chainName(chainId: string | number): string {
-  return chainFor(chainId)?.name ?? `Chain ${chainId}`;
+  return namedChain(chainId)?.name ?? `Chain ${chainId}`;
 }
 
 /**
@@ -67,6 +82,10 @@ export function chainName(chainId: string | number): string {
  * as the name rather than a second table that could disagree with it.
  */
 export function explorerUrl(chainId: string | number, txHash: string): string | null {
-  const explorer = chainFor(chainId)?.blockExplorers?.default.url;
+  const explorer = namedChain(chainId)?.blockExplorers?.default.url;
   return explorer ? `${explorer}/tx/${txHash}` : null;
 }
+
+/** The chains we can name and link: viem's, plus Solana. */
+const namedChain = (chainId: string | number) =>
+  chainId === SOLANA_CHAIN_ID ? SOLANA_CHAIN : chainFor(chainId);

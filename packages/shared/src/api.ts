@@ -12,8 +12,9 @@
  * claim, and it means the backend needs a second, independent record of what our
  * own app did — otherwise there is nothing to reconcile against.
  *
- * That record is an **intent**. When `<YodlPayment>` fires `onTransactionSent`,
- * the app posts the hash it just sent. When the webhook for that hash arrives,
+ * That record is an **intent**. When `<YodlPayment>` fires `onTransactionSent`
+ * (or, for a Solana payment, reports `submitted`), the app posts the hash it
+ * just sent. When the webhook for that hash arrives,
  * the API joins the two on `chainId:txHash`:
  *
  *   intent + delivery  → `matched`   — our user, our payment, safe to show
@@ -25,24 +26,34 @@
  * different things.
  */
 
+import { isBase58Address, isSolanaSignature } from '@yodlpay/tokenlists';
 import { isAddress, isHash } from 'viem';
 import { z } from 'zod';
+import { canonicalId } from './address';
+import { SOLANA_CHAIN_ID } from './chains';
 import { invoiceSchema, paymentStateSchema, recipientSchema } from './yodl';
 
 /**
- * The two 0x shapes this API accepts, checked by viem rather than by a regex
- * written here.
+ * The 0x shapes this API accepts are checked by viem, and the base58 ones by
+ * `@yodlpay/tokenlists` — the same check Yodl's backend runs — rather than by a
+ * regex written here.
  *
  * `strict: false` on the address is deliberate: it accepts either casing, where
  * the default would reject the lowercase form Yodl sends for failing EIP-55.
  * That is the common case, and rejecting it would be rejecting the correct
  * address for having the wrong capitalisation.
  */
-const addressSchema = z
+const evmAddressSchema = z
   .string()
   .refine((value) => isAddress(value, { strict: false }), 'expected a 0x wallet address');
 
-const txHashSchema = z.string().refine(isHash, 'expected a 32-byte 0x transaction hash');
+/** A wallet that can pay: an EVM address, or a host with only a Solana wallet's base58 one. */
+const walletSchema = z
+  .string()
+  .refine(
+    (value) => isAddress(value, { strict: false }) || isBase58Address(value),
+    'expected a 0x or base58 wallet address',
+  );
 
 /** How a stored payment relates to something our app actually did. */
 export const attributionSchema = z.enum(['matched', 'unmatched', 'pending']);
@@ -84,8 +95,8 @@ export type NightmarketPayment = z.infer<typeof nightmarketPaymentSchema>;
  *
  * `intentAt` is the caller's because the two callers have different clocks — the
  * server stamps its own, the app the phone's, and the server's replaces the
- * app's the moment the real GET answers. Casing is the store's, which is what
- * everything downstream compares against.
+ * app's the moment the real GET answers. Casing is the store's (`canonicalId`),
+ * which is what everything downstream compares against.
  */
 export function pendingPayment(input: {
   chainId: string;
@@ -97,13 +108,13 @@ export function pendingPayment(input: {
 }): NightmarketPayment {
   return {
     chainId: input.chainId,
-    txHash: input.txHash.toLowerCase(),
+    txHash: canonicalId(input.txHash),
     version: null,
     state: null,
     recipient: input.memo ? { title: input.memo, subtitle: null } : null,
     invoice: null,
     attribution: 'pending',
-    wallet: input.wallet.toLowerCase(),
+    wallet: canonicalId(input.wallet),
     intentAt: input.intentAt,
     notifiedAt: null,
   };
@@ -115,14 +126,29 @@ export const paymentPageSchema = z.object({
 });
 export type PaymentPage = z.infer<typeof paymentPageSchema>;
 
-/** Body of `POST /v1/intents`, sent the moment a transaction hash exists. */
-export const createIntentSchema = z.object({
-  chainId: z.string().min(1),
-  txHash: txHashSchema,
-  wallet: addressSchema,
-  /** Optional local echo of what the user was paying, for the pending row. */
-  memo: z.string().max(200).optional(),
-});
+/**
+ * Body of `POST /v1/intents`, sent the moment a transaction hash exists.
+ *
+ * The hash's shape follows the chain, as it does in Yodl's own API: a 32-byte
+ * `0x` hash on an EVM chain, a base58 signature on Solana. Either one on the
+ * wrong chain is a request that can never match a delivery.
+ */
+export const createIntentSchema = z
+  .object({
+    chainId: z.string().min(1),
+    txHash: z.string(),
+    wallet: walletSchema,
+    /** Optional local echo of what the user was paying, for the pending row. */
+    memo: z.string().max(200).optional(),
+  })
+  .refine(
+    ({ chainId, txHash }) =>
+      chainId === SOLANA_CHAIN_ID ? isSolanaSignature(txHash) : isHash(txHash),
+    {
+      message: 'expected a 32-byte 0x transaction hash, or a base58 signature on Solana',
+      path: ['txHash'],
+    },
+  );
 export type CreateIntent = z.infer<typeof createIntentSchema>;
 
 /** Home-screen aggregates. Cheap to compute, and the numbers say what the join did. */
@@ -165,7 +191,9 @@ export type ApiError = z.infer<typeof errorSchema>;
  * dropped at the door instead of 400ing the request.
  */
 export const attestationRequestSchema = z.object({
-  walletAddress: addressSchema,
+  // EVM only: an attestation binds an email to the wallet Yodl signs in, and
+  // with an EVM wallet present that is the EVM one.
+  walletAddress: evmAddressSchema,
 });
 export type AttestationRequest = z.infer<typeof attestationRequestSchema>;
 

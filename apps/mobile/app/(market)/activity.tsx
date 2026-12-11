@@ -55,7 +55,7 @@
  */
 
 import type { NightmarketPayment } from '@nightmarket/shared';
-import { chainName, truncateAddress } from '@nightmarket/shared';
+import { chainName, SOLANA_CHAIN_ID, truncateAddress } from '@nightmarket/shared';
 import { space } from '@nightmarket/theme';
 import { usePrivy } from '@privy-io/expo';
 import { router } from 'expo-router';
@@ -71,6 +71,7 @@ import { Screen } from '~/ui/Screen';
 import { Txt } from '~/ui/Txt';
 import { useColors, useInvertedColors } from '~/ui/theme';
 import { useBalance } from '~/wallet/useBalance';
+import { useSolanaWallet } from '~/wallet/useSolanaWallet';
 import { useWallet } from '~/wallet/useWallet';
 
 /** The pill plus the breathing room above it, so the list can clear itself. */
@@ -81,6 +82,7 @@ export default function Activity() {
   const insets = useSafeAreaInsets();
   const { logout } = usePrivy();
   const wallet = useWallet();
+  const solana = useSolanaWallet();
   const feed = useFeed(wallet.address);
   const balance = useBalance(wallet.provider, wallet.address, wallet.chainId);
 
@@ -184,7 +186,12 @@ export default function Activity() {
         }
         ListHeaderComponent={
           <View style={styles.top}>
-            <WalletCard address={wallet.address} chainId={wallet.chainId} balance={balance} />
+            <WalletCard
+              address={wallet.address}
+              chainId={wallet.chainId}
+              solanaAddress={solana?.address ?? null}
+              balance={balance}
+            />
           </View>
         }
         // No card. A grey slab the shape of a payment row reads as a disabled
@@ -326,6 +333,10 @@ function dayTitle(date: Date, now: Date): string {
  *                         not a fourth one — an empty wallet is a read that
  *                         succeeded.
  *
+ * The Solana wallet is a second identity line under the first, and nothing
+ * more: the balance is read on Base only, so the card names the Solana address
+ * the payer can pay from without claiming to know what it holds.
+ *
  * The sub-line is occupied in all three and Top up sits under it in all three,
  * so the card is one fixed height. It used to show Top up only at zero, which
  * meant the card grew by 44pt at the exact moment the balance resolved.
@@ -339,10 +350,12 @@ function dayTitle(date: Date, now: Date): string {
 function WalletCard({
   address,
   chainId,
+  solanaAddress,
   balance,
 }: {
   address: string | null;
   chainId: number | null;
+  solanaAddress: string | null;
   /** Whatever the hook returns — the card reads `data` and `error`, nothing else. */
   balance: ReturnType<typeof useBalance>;
 }) {
@@ -369,7 +382,10 @@ function WalletCard({
               ? `Spendable, ${balance.data.amount} ${balance.data.token} on ${chainName(balance.data.chainId)}`
               : 'Spendable, not known yet',
           address ? `Your wallet ${wallet}` : 'wallet connecting',
-        ].join('. ')}
+          solanaAddress ? `Your Solana wallet ${truncateAddress(solanaAddress, 8, 6)}` : null,
+        ]
+          .filter(Boolean)
+          .join('. ')}
       >
         <View style={styles.walletMoney}>
           <Txt variant="caption" style={{ color: flipped.textMuted }}>
@@ -431,6 +447,17 @@ function WalletCard({
             {wallet}
           </Txt>
         </View>
+
+        {solanaAddress ? (
+          <View style={styles.walletIdentity}>
+            <Txt variant="caption" style={{ color: flipped.textMuted }}>
+              {`Your wallet · ${chainName(SOLANA_CHAIN_ID)}`}
+            </Txt>
+            <Txt variant="mono" numberOfLines={1} style={{ color: flipped.textSecondary }}>
+              {truncateAddress(solanaAddress, 8, 6)}
+            </Txt>
+          </View>
+        ) : null}
       </View>
     </Card>
   );

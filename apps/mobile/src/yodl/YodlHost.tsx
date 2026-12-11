@@ -10,6 +10,11 @@
  * So this renders `HostedLoading` until the wallet is genuinely ready and only
  * then mounts the provider. Everything below it can assume a connected wallet.
  *
+ * The Solana wallet rides along beside it as `solana`, and is not waited for.
+ * With both wallets the EVM one signs the payer in to Yodl and either one can
+ * pay; a Solana wallet that arrives a moment later is added to the live page by
+ * the SDK, so holding the EVM payer back for it would only be a longer spinner.
+ *
  * That is the same component `pay` hands the SDK as `renderLoading`: the wallet
  * wait and the hosted surface's own boot are one pause to the user.
  *
@@ -23,6 +28,7 @@ import { brand, nightmarketYodlTheme, space } from '@nightmarket/theme';
 import { YodlProvider, type YodlTheme } from '@yodlpay/react-native';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useSolanaWallet } from '~/wallet/useSolanaWallet';
 import { useWallet } from '~/wallet/useWallet';
 import { HostedLoading } from './HostedLoading';
 import { sdk } from './sdk';
@@ -44,6 +50,7 @@ export function YodlHost({
   children: (wallet: { address: string; chainId: number }) => ReactNode;
 }) {
   const { provider, address, chainId, isConnected, error } = useWallet();
+  const solana = useSolanaWallet();
 
   // The wrapper goes on here rather than in `useWallet` because it is a Yodl
   // concern, not a Privy one: it exists solely so the hosted UI's EIP-5792 batch
@@ -69,6 +76,7 @@ export function YodlHost({
       provider={yodlProvider}
       address={address}
       chainId={chainId}
+      solana={solana ?? undefined}
       theme={theme}
       // `system` rather than a pinned mode: the app follows the device, and a
       // hosted screen that stays dark inside a light app is the exact seam the

@@ -6,7 +6,7 @@
  * three screens later as `undefined is not an object`.
  */
 
-import type { NightmarketPayment, PaymentPage, Stats } from '@nightmarket/shared';
+import type { CreateIntent, NightmarketPayment, PaymentPage, Stats } from '@nightmarket/shared';
 import {
   nightmarketPaymentSchema,
   paymentPageSchema,
@@ -62,20 +62,12 @@ export const api = {
    * Tell the backend we just sent a transaction, so the webhook that follows can
    * be reconciled against it.
    *
-   * Called from `onTransactionSent`. Failure is not surfaced to the user: the
+   * Called when `pay` hands over. Failure is not surfaced to the user: the
    * payment itself is already in flight and unaffected — the only consequence is
    * that the delivery arrives with nothing to match and lands as `unmatched`.
    */
-  async recordIntent(input: {
-    chainId: number;
-    txHash: string;
-    wallet: string;
-    memo?: string;
-  }): Promise<void> {
-    await request(routes.intents, {
-      method: 'POST',
-      body: JSON.stringify({ ...input, chainId: String(input.chainId) }),
-    });
+  async recordIntent(input: CreateIntent): Promise<void> {
+    await request(routes.intents, { method: 'POST', body: JSON.stringify(input) });
   },
 
   /**

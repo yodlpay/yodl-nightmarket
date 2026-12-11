@@ -8,7 +8,7 @@
  */
 
 import type { PaymentNotification } from '@nightmarket/shared';
-import { paymentPageSchema, statsSchema } from '@nightmarket/shared';
+import { paymentPageSchema, SOLANA_CHAIN_ID, statsSchema } from '@nightmarket/shared';
 import { getAddress } from 'viem';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
@@ -251,6 +251,51 @@ describe('source/destination identity', () => {
     const intent = store.get('42161', SOURCE_TX);
     expect(intent?.attribution).toBe('pending');
     expect(intent?.state).toBeNull();
+  });
+});
+
+/**
+ * A Solana payment, which differs from an EVM one in its identifiers only: the
+ * chain id is CAIP-2, the hash is a base58 signature and the wallet may be a
+ * base58 address. Base58 is case-sensitive, so the failure these guard against
+ * is a store that lowercases it into a different value and never matches again.
+ */
+describe('Solana', () => {
+  const SIGNATURE =
+    'DyXZZCSiBREJ8YZ5cULd7PVdKpbkhHvHJ7otbJmLJajJtRsyq1irMMqKimYeKvRmZ8Sc2qWLhKjYR4ekM8RSzkV';
+  const PAYER = 'VFK2c8MFRLomFqJyGewoidHUYKGLkYrhpBPC9Nh1Yky';
+
+  const sendSolanaIntent = (txHash = SIGNATURE) =>
+    post('/v1/intents', {
+      body: JSON.stringify({ chainId: SOLANA_CHAIN_ID, txHash, wallet: PAYER }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  it('matches a delivery to the intent, and keeps the signature verbatim', async () => {
+    expect((await sendSolanaIntent()).status).toBe(201);
+    await sendDelivery({ chainId: SOLANA_CHAIN_ID, txHash: SIGNATURE, state: 'success' });
+
+    expect(store.get(SOLANA_CHAIN_ID, SIGNATURE)).toMatchObject({
+      attribution: 'matched',
+      txHash: SIGNATURE,
+      wallet: PAYER,
+    });
+  });
+
+  it('lists it in the base58 wallet feed, and serves it by its route', async () => {
+    await sendSolanaIntent();
+    await sendDelivery({ chainId: SOLANA_CHAIN_ID, txHash: SIGNATURE, state: 'success' });
+
+    const feed = await readPage(await app.request(`/v1/wallets/${PAYER}/payments`));
+    expect(feed.payments.map((payment) => payment.txHash)).toEqual([SIGNATURE]);
+
+    const one = await app.request(`/v1/payments/${SOLANA_CHAIN_ID}/${SIGNATURE}`);
+    expect(one.status).toBe(200);
+  });
+
+  it('rejects an EVM hash on Solana, and a signature on an EVM chain', async () => {
+    expect((await sendSolanaIntent(TX)).status).toBe(400);
+    expect((await sendIntent(SIGNATURE)).status).toBe(400);
   });
 });
 

@@ -7,12 +7,18 @@
  * There is no home screen behind this — the feed, the wallet and Yodl's own
  * surfaces all hang off the bar at the bottom.
  *
- * `isPaymentQr` is the important line in this file. It is a pure helper — no SDK
- * instance, no provider — so it can guard *before* anything is mounted, and the
- * Yodl docs call skipping it "the most common cause of a blank payment screen":
+ * `isPaymentQr` is the important line in this file. It needs no SDK instance and
+ * no provider, so it can guard *before* anything is mounted, and the Yodl docs
+ * call skipping it "the most common cause of a blank payment screen":
  * `<YodlPayment>` renders nothing for a QR it doesn't recognise rather than
  * erroring, so an unguarded push lands the user on an empty screen with no way to
  * tell whether it's broken or still loading.
+ *
+ * It answers from Yodl's catalogue of payment codes, which the SDK reads once at
+ * launch (`app/_layout.tsx` creates it), and until that read lands it says no to
+ * every code. So both scan paths `await waitForPaymentQrSupport()` first: a code
+ * scanned in the first moments after launch waits for the answer instead of
+ * being turned away.
  *
  * Rejected codes are deliberately *not* silent. A camera that quietly ignores a QR
  * is indistinguishable from one that isn't focusing, and a user will stand there
@@ -77,7 +83,7 @@
 
 import { truncateAddress } from '@nightmarket/shared';
 import { radius, space } from '@nightmarket/theme';
-import { isPaymentQr } from '@yodlpay/react-native';
+import { isPaymentQr, waitForPaymentQrSupport } from '@yodlpay/react-native';
 import {
   CameraView,
   type PermissionResponse,
@@ -108,6 +114,7 @@ import { Screen } from '~/ui/Screen';
 import { Txt } from '~/ui/Txt';
 import { useColors } from '~/ui/theme';
 import { useBalance } from '~/wallet/useBalance';
+import { useSolanaWallet } from '~/wallet/useSolanaWallet';
 import { useWallet } from '~/wallet/useWallet';
 
 /** How long a rejection stays on screen before the scanner re-arms. */
@@ -172,6 +179,7 @@ export default function Scanner() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const wallet = useWallet();
+  const solana = useSolanaWallet();
   const balance = useBalance(wallet.provider, wallet.address, wallet.chainId);
   // The third value is easy to miss and matters: `requestPermission` can only
   // ever show the OS dialog once Android is still willing to ask. `getPermission`
@@ -245,8 +253,12 @@ export default function Scanner() {
   }, []);
 
   const onScanned = useCallback(
-    (data: string) => {
+    async (data: string) => {
       if (handled.current) return;
+      // Disarmed before the wait, so the reads that keep arriving meanwhile
+      // don't each start one.
+      handled.current = true;
+      await waitForPaymentQrSupport();
       if (!isPaymentQr(data)) {
         reject("That's not a Yodl payment code");
         return;
@@ -278,6 +290,7 @@ export default function Scanner() {
         reject('No QR code in that image');
         return;
       }
+      await waitForPaymentQrSupport();
       if (!isPaymentQr(found.data)) {
         reject("That image's code isn't a Yodl payment code");
         return;
@@ -323,7 +336,7 @@ export default function Scanner() {
           // Narrowing to QR keeps the decoder off barcode symbologies no merchant
           // will present, which measurably reduces false reads in low light.
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-          onBarcodeScanned={({ data }) => onScanned(data)}
+          onBarcodeScanned={({ data }) => void onScanned(data)}
         />
       ) : null}
 
@@ -479,6 +492,12 @@ export default function Scanner() {
               <Txt variant="mono" numberOfLines={1} style={styles.onCamera}>
                 {wallet.address ? truncateAddress(wallet.address) : 'connecting…'}
               </Txt>
+              {/* Either wallet can pay, so the strip names both. */}
+              {solana ? (
+                <Txt variant="mono" numberOfLines={1} style={styles.onCameraDim}>
+                  {truncateAddress(solana.address)}
+                </Txt>
+              ) : null}
             </View>
             {/* The strip already answers "which wallet is paying"; the balance
                 answers "can it" — the more useful fact to know before

@@ -19,6 +19,7 @@
  */
 
 import { z } from 'zod';
+import { canonicalId } from './address';
 
 /** Lifecycle of a payment, including the refund branch. */
 export const paymentStateSchema = z.enum([
@@ -108,11 +109,12 @@ export type YodlPaymentPage = z.infer<typeof yodlPaymentPageSchema>;
 
 /**
  * `chainId` + `txHash` identifies a payment; adding `version` identifies a
- * snapshot of it. Lowercased because Yodl lowercases identifiers on the way out
- * and we want one canonical form to key on.
+ * snapshot of it. The hash in its canonical form, because Yodl lowercases EVM
+ * identifiers on the way out and we want one form to key on — and a Solana
+ * signature, which is base58, only has one.
  */
 export const paymentKey = (chainId: string, txHash: string): string =>
-  `${chainId}:${txHash.toLowerCase()}`;
+  `${chainId}:${canonicalId(txHash)}`;
 
 /**
  * Deliveries are not ordered: the same payment can arrive twice, and a later

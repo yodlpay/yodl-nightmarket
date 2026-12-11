@@ -31,7 +31,13 @@ import type {
   PaymentState,
   Stats,
 } from '@nightmarket/shared';
-import { isNewerSnapshot, isSameAddress, paymentKey, pendingPayment } from '@nightmarket/shared';
+import {
+  canonicalId,
+  isNewerSnapshot,
+  isSameAddress,
+  paymentKey,
+  pendingPayment,
+} from '@nightmarket/shared';
 import { sumDecimalStrings } from './decimal';
 
 export interface RecordIntentInput {
@@ -99,7 +105,7 @@ export class PaymentStore {
     const record: NightmarketPayment = existing
       ? {
           ...existing,
-          wallet: existing.wallet ?? input.wallet.toLowerCase(),
+          wallet: existing.wallet ?? canonicalId(input.wallet),
           intentAt: existing.intentAt ?? now,
           attribution: existing.version === null ? 'pending' : 'matched',
         }
@@ -136,7 +142,7 @@ export class PaymentStore {
 
     const record: NightmarketPayment = {
       chainId: notification.chainId,
-      txHash: notification.txHash.toLowerCase(),
+      txHash: canonicalId(notification.txHash),
       version: notification.version,
       state: notification.state,
       recipient: notification.recipient,
@@ -169,11 +175,11 @@ export class PaymentStore {
 
     let rows = [...this.#records.values()];
     // `isSameAddress` rather than `options.wallet?.toLowerCase() === row.wallet`.
-    // Same answer today — the store lowercases what it writes and the old filter
-    // lowercased what it was asked — but the two conventions were load-bearing and
-    // invisible, and either one drifting turns this into an empty feed, which
-    // reads exactly like a wallet that has never paid for anything. viem's
-    // comparison asks the question the filter means: same account.
+    // The two conventions that made that work were load-bearing and invisible,
+    // and either one drifting turns this into an empty feed, which reads exactly
+    // like a wallet that has never paid for anything. It would also have
+    // lowercased a base58 Solana address into a different string. The helper
+    // asks the question the filter means: same account.
     const wallet = options.wallet;
     if (wallet) rows = rows.filter((row) => isSameAddress(row.wallet, wallet));
     if (options.attribution) rows = rows.filter((row) => row.attribution === options.attribution);

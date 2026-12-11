@@ -29,6 +29,10 @@ import { QueryProvider } from '~/api/query';
 import { env, isConfigured, missingEnv } from '~/env';
 import { SetupNeeded } from '~/ui/SetupNeeded';
 import { useScheme } from '~/ui/theme';
+// For its side effect: creating the SDK starts its one read of Yodl's catalogue
+// of payment codes, which `isPaymentQr` answers from. The scanner is the first
+// screen, so the read has to start before it, not when `pay` is first opened.
+import '~/yodl/sdk';
 
 // Hold the native splash until fonts are ready. `catch` because this rejects
 // harmlessly if the splash has already auto-hidden (fast reload, dev client).
@@ -122,8 +126,18 @@ export default function RootLayout() {
                   mints an additional wallet for someone who already has one.
                   Every login path this app can take carries the setting into the
                   SDK, so email codes today and anything added later are covered.
+
+                  Solana gets the same setting, so every user has both wallets:
+                  the EVM one signs in to Yodl and either one can pay. Privy
+                  reads it per chain, so a user who has an EVM wallet and no
+                  Solana one still gets theirs at the next login.
                 */
-                config={{ embedded: { ethereum: { createOnLogin: 'users-without-wallets' } } }}
+                config={{
+                  embedded: {
+                    ethereum: { createOnLogin: 'users-without-wallets' },
+                    solana: { createOnLogin: 'users-without-wallets' },
+                  },
+                }}
               >
                 {/*
                   `bgDeep` is the token's one job: what sits behind the root Stack

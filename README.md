@@ -8,7 +8,7 @@ It is a pnpm monorepo with two applications:
 
 | | |
 | --- | --- |
-| **`apps/mobile`** | Expo (SDK 57) scanner — opens straight onto a viewfinder, Privy embedded wallet, the three Yodl hosted surfaces |
+| **`apps/mobile`** | Expo (SDK 57) scanner — opens straight onto a viewfinder, Privy embedded EVM and Solana wallets, the three Yodl hosted surfaces |
 | **`apps/api`** | Hono REST API — receives Yodl's signed payment webhooks, reconciles them, serves the app's feed |
 
 and two shared packages:
@@ -66,8 +66,10 @@ proof of your sale. Reconciling it requires a second, independent record of what
 your own app actually did.
 
 Nightmarket keeps one. The moment `<YodlPayment>` fires `onTransactionSent`, the
-app posts the hash to its own backend as an **intent**. When the webhook for that
-hash arrives, the API joins the two on `chainId:txHash`:
+app posts the hash to its own backend as an **intent**. (A Solana payment never
+fires it, because the hosted page sends that transaction itself; the app takes
+the signature from `onPaymentDetails` when it reports `submitted` instead.) When
+the webhook for that hash arrives, the API joins the two on `chainId:txHash`:
 
 ```
 intent + delivery  →  matched      your user, your payment — safe to show
@@ -260,6 +262,43 @@ for a session that was already signed in before that setting existed, guarded on
 `getUserEmbeddedEthereumWallet(user)` — the same check Privy's own provisioning
 runs, and the one that cannot race it.
 
+### The Solana wallet (`apps/mobile/src/wallet/useSolanaWallet.ts`)
+
+Every user has a Privy embedded Solana wallet beside the EVM one, provisioned the
+same way: `config.embedded.solana.createOnLogin: 'users-without-wallets'` on
+`PrivyProvider`, which Privy applies per chain, plus the same one-shot backstop
+for an older session. The backstop waits for the EVM wallet, because Privy
+creates the Solana one against it.
+
+`YodlHost` hands it to Yodl beside the EVM wallet:
+
+```tsx
+<YodlProvider sdk={sdk} provider={yodlProvider} address={address} chainId={chainId}
+  solana={solana ?? undefined}>
+```
+
+`solana` is `{ address, signer }`: the base58 address, verbatim, and a signer
+that works on bytes, `signTransaction(bytes) → bytes` and
+`signMessage(bytes) → 64-byte signature`. Privy's provider works on base64
+strings, so the hook adapts it in one small function. `signMessage` is Privy's
+`signMessage` with base64 on both sides. `signTransaction` signs the
+transaction's message bytes the same way and writes the signature into the
+wallet's slot, which is how Privy's own `signTransaction` works. That avoids
+`@solana/web3.js`; the encoding comes from `@scure/base`, which Privy already
+depends on. The signer is memoised per wallet, because `<YodlProvider>` compares
+it by identity.
+
+With both wallets the EVM one signs the payer in to Yodl and either one can pay.
+`supportedChainIds` stays in `createYodlSdk`, since an EVM wallet is passed, and
+the app passes no `tokenlist`, so Yodl's default list (Solana USDC, USDT and SOL
+included) applies.
+
+A Solana payment reaches the ledger like any other. Its webhook carries
+`chainId: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"` and the base58 signature as
+`txHash`. Base58 is case-sensitive, so `canonicalId` in `@nightmarket/shared`
+lowercases `0x` identifiers only, and the intent schema checks a Solana
+signature with `@yodlpay/tokenlists`, the same check Yodl's backend runs.
+
 ### Email attestation (`apps/api/src/lib/attestation.ts`)
 
 Optional, and off until Yodl enables it per integration. Our backend already
@@ -379,6 +418,12 @@ the server changed — an intent recorded, and a watched payment reaching a stat
 it will never leave. Invalidation refetches precisely when there is something
 new, rather than on every navigation in case there might be.
 
+**The SDK is created at launch, in the root layout.** `isPaymentQr` answers
+from a catalogue of payment codes that `createYodlSdk` starts reading, and says
+no to every code until that read lands. So `app/_layout.tsx` imports
+`~/yodl/sdk` for its side effect, and both the scanner and `pay` wait on
+`waitForPaymentQrSupport()` before they turn a code away.
+
 **`node-linker=hoisted`.** Metro does not follow pnpm's default symlinked layout
 reliably. `.npmrc` and `metro.config.js` are two halves of the same decision.
 
@@ -396,6 +441,6 @@ written by hand — both for native surfaces painted before any JavaScript runs.
 
 ## Reference
 
-- [Yodl React Native SDK](https://docs.yodl.me/sdk/react-native/) · [quickstart](https://docs.yodl.me/sdk/react-native/quickstart) · [theming](https://docs.yodl.me/sdk/react-native/theming) · [troubleshooting](https://docs.yodl.me/sdk/react-native/troubleshooting)
+- [Yodl React Native SDK](https://docs.yodl.me/sdk/react-native/) · [quickstart](https://docs.yodl.me/sdk/react-native/quickstart) · [Solana wallet](https://docs.yodl.me/sdk/react-native/solana) · [theming](https://docs.yodl.me/sdk/react-native/theming) · [troubleshooting](https://docs.yodl.me/sdk/react-native/troubleshooting)
 - [Payment notifications](https://docs.yodl.me/integrations/notifications) · [Payments API](https://docs.yodl.me/integrations/payments-api) · [Email attestation](https://docs.yodl.me/integrations/email-attestation)
 - [Privy React Native](https://docs.privy.io/basics/react-native/quickstart) · [Expo monorepos](https://docs.expo.dev/guides/monorepos/)
