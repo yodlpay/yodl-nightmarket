@@ -16,9 +16,10 @@
  *
  * It answers from Yodl's catalogue of payment codes, which the SDK reads once at
  * launch (`app/_layout.tsx` creates it), and until that read lands it says no to
- * every code. So both scan paths `await waitForPaymentQrSupport()` first: a code
- * scanned in the first moments after launch waits for the answer instead of
- * being turned away.
+ * every code. So the camera and the photo tile stay disarmed until
+ * `waitForPaymentQrSupport()` resolves, and the caption says why: a code scanned
+ * in the first moments after launch is neither turned away nor held in a wait
+ * the user can't see.
  *
  * Rejected codes are deliberately *not* silent. A camera that quietly ignores a QR
  * is indistinguishable from one that isn't focusing, and a user will stand there
@@ -190,6 +191,11 @@ export default function Scanner() {
   const [torch, setTorch] = useState(false);
   const [rejection, setRejection] = useState<string | null>(null);
   const [checkingImage, setCheckingImage] = useState(false);
+  const [qrSupport, setQrSupport] = useState(false);
+
+  useEffect(() => {
+    void waitForPaymentQrSupport().then(() => setQrSupport(true));
+  }, []);
 
   /**
    * Expo Router keeps this screen mounted underneath whatever is pushed on top of
@@ -253,12 +259,8 @@ export default function Scanner() {
   }, []);
 
   const onScanned = useCallback(
-    async (data: string) => {
+    (data: string) => {
       if (handled.current) return;
-      // Disarmed before the wait, so the reads that keep arriving meanwhile
-      // don't each start one.
-      handled.current = true;
-      await waitForPaymentQrSupport();
       if (!isPaymentQr(data)) {
         reject("That's not a Yodl payment code");
         return;
@@ -290,7 +292,6 @@ export default function Scanner() {
         reject('No QR code in that image');
         return;
       }
-      await waitForPaymentQrSupport();
       if (!isPaymentQr(found.data)) {
         reject("That image's code isn't a Yodl payment code");
         return;
@@ -336,7 +337,7 @@ export default function Scanner() {
           // Narrowing to QR keeps the decoder off barcode symbologies no merchant
           // will present, which measurably reduces false reads in low light.
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-          onBarcodeScanned={({ data }) => void onScanned(data)}
+          onBarcodeScanned={qrSupport ? ({ data }) => onScanned(data) : undefined}
         />
       ) : null}
 
@@ -368,8 +369,8 @@ export default function Scanner() {
               accessibilityRole="button"
               // The icon is decorative; the label is the whole accessible name.
               accessibilityLabel="Open photo"
-              accessibilityState={{ busy: checkingImage }}
-              disabled={checkingImage}
+              accessibilityState={{ busy: checkingImage, disabled: !qrSupport }}
+              disabled={checkingImage || !qrSupport}
               onPress={tap(() => void scanFromLibrary())}
               style={({ pressed }) => [styles.photo, pressed ? styles.pressed : null]}
             >
@@ -468,7 +469,7 @@ export default function Scanner() {
                 style={[styles.captionText, rejection ? styles.onReject : null]}
                 accessibilityLiveRegion="polite"
               >
-                {rejection ?? 'Scan a Yodl payment code'}
+                {rejection ?? (qrSupport ? 'Scan a Yodl payment code' : 'Loading payment codes…')}
               </Txt>
             </View>
           </View>

@@ -22,9 +22,10 @@
  *
  * The `qrData` guard stays load-bearing: `<YodlPayment>` renders *nothing* for a QR
  * it doesn't recognise, so an unguarded render is a blank screen, not an error.
- * It waits for `waitForPaymentQrSupport`, because until the SDK has read Yodl's
- * catalogue of payment codes `isPaymentQr` says no to every code — and a deep
- * link that cold-starts the app can get here first.
+ * It waits for `waitForPaymentQrSupport`, behind the same loader the hosted page
+ * uses, because until the SDK has read Yodl's catalogue of payment codes
+ * `isPaymentQr` says no to every code and `<YodlPayment>` renders nothing — and
+ * a deep link that cold-starts the app can get here first.
  */
 
 import { isSolanaSignature, SOLANA_CHAIN_ID } from '@nightmarket/shared';
@@ -63,8 +64,16 @@ export default function Pay() {
   // The scanner already checked this. Checking again is not redundant: this
   // route is reachable by deep link, and a bad `qr` param would otherwise render
   // an empty black screen with no explanation. Only once the catalogue is in:
-  // before that every code fails, and `<YodlPayment>` waits for it by itself.
-  if (!qr || (qrSupport && !isPaymentQr(qr))) return <NotAPaymentCode />;
+  // before that every code fails.
+  if (!qr) return <NotAPaymentCode />;
+  if (!qrSupport) {
+    return (
+      <View style={styles.wait}>
+        <HostedLoading />
+      </View>
+    );
+  }
+  if (!isPaymentQr(qr)) return <NotAPaymentCode />;
   if (error) return <PaymentError error={error} />;
 
   return (
@@ -228,4 +237,6 @@ function PaymentError({ error }: { error: Error }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  /** `YodlHost`'s wait frame: centred on the Ink the hosted surface will paint. */
+  wait: { flex: 1, backgroundColor: brand.surface, alignItems: 'center', justifyContent: 'center' },
 });
