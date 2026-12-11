@@ -47,6 +47,7 @@ import { Gate } from '~/ui/Gate';
 import { IconFinder } from '~/ui/Icon';
 import { Txt } from '~/ui/Txt';
 import { useColors } from '~/ui/theme';
+import { usePayFrom } from '~/wallet/usePayFrom';
 import { HostedLoading } from '~/yodl/HostedLoading';
 import { useEmailAttestation } from '~/yodl/useEmailAttestation';
 import { YodlHost } from '~/yodl/YodlHost';
@@ -56,6 +57,7 @@ export default function Pay() {
   const { qr } = useLocalSearchParams<{ qr?: string }>();
   const [error, setError] = useState<Error | null>(null);
   const [qrSupport, setQrSupport] = useState(false);
+  const { payFrom } = usePayFrom();
 
   useEffect(() => {
     void waitForPaymentQrSupport().then(() => setQrSupport(true));
@@ -66,7 +68,9 @@ export default function Pay() {
   // an empty black screen with no explanation. Only once the catalogue is in:
   // before that every code fails.
   if (!qr) return <NotAPaymentCode />;
-  if (!qrSupport) {
+  // The wallet choice is read from storage, and mounting before it lands would
+  // sign the payer in with a wallet they didn't pick.
+  if (!qrSupport || payFrom === null) {
     return (
       <View style={styles.wait}>
         <HostedLoading />
@@ -77,7 +81,7 @@ export default function Pay() {
   if (error) return <PaymentError error={error} />;
 
   return (
-    <YodlHost>
+    <YodlHost payFrom={payFrom}>
       {({ address, chainId }) => (
         <PaymentSurface
           qr={qr}

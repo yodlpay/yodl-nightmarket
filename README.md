@@ -288,10 +288,23 @@ wallet's slot, which is how Privy's own `signTransaction` works. That avoids
 depends on. The signer is memoised per wallet, because `<YodlProvider>` compares
 it by identity.
 
-With both wallets the EVM one signs the payer in to Yodl and either one can pay.
-`supportedChainIds` stays in `createYodlSdk`, since an EVM wallet is passed, and
-the app passes no `tokenlist`, so Yodl's default list (Solana USDC, USDT and SOL
-included) applies.
+Given both wallets, Yodl signs the payer in with the EVM one and either one can
+pay. The dashboard and signup surfaces get both. The payment surface doesn't: the
+payer picks one on the scanner, and `pay` hands Yodl only that one
+(`<YodlHost payFrom>`).
+
+The choice lives on the scanner's wallet strip. "Paying from Base ⌄" opens a
+Pay from sheet with one row per wallet, its address and its USDC balance (the
+shape Family and Cash App use), and the balance half of the strip still goes to
+Activity. The choice is remembered (`src/wallet/usePayFrom.ts`, in SecureStore)
+and Base is the default, so a scan never asks. Yodl signs in with the wallet it
+is given, so the two choices are two Yodl accounts: paying from Solana signs the
+Solana wallet in with Sign In With Solana, and email attestation, which is for an
+EVM address, gives way to the email code.
+
+`supportedChainIds` stays in `createYodlSdk`, since an EVM wallet can be passed,
+and the app passes no `tokenlist`, so Yodl's default list (Solana USDC, USDT and
+SOL included) applies.
 
 A Solana payment reaches the ledger like any other. Its webhook carries
 `chainId: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"` and the base58 signature as

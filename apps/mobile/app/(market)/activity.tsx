@@ -84,12 +84,7 @@ export default function Activity() {
   const wallet = useWallet();
   const solana = useSolanaWallet();
   const feed = useFeed(wallet.address);
-  const balance = useBalance(
-    wallet.provider,
-    wallet.address,
-    wallet.chainId,
-    solana?.address ?? null,
-  );
+  const balance = useBalance(wallet, solana?.address ?? null);
 
   // One list out of every page fetched so far. `pages` is append-only, so a row
   // never moves because a later page arrived — and the day grouping runs over

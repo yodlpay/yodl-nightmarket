@@ -80,9 +80,20 @@
  * a code at a stall. The chevron still says the row goes somewhere, so the
  * destination and the identity half are unchanged; only the second column's
  * content is.
+ *
+ * ── Paying from Base or Solana ────────────────────────────────────────────────
+ *
+ * The payer has two wallets and Yodl is handed one, so the strip is also where
+ * the choice lives — the Venmo, Setel and Grab shape: what pays is stated at the
+ * scan and changed only when wanted, so no payment costs an extra tap. The
+ * strip is two targets now. Its identity half ("Paying from Base ⌄") opens the
+ * Pay from sheet, and the balance half still goes to Activity, which is the
+ * only way there. The balance is the chosen wallet's, not the total: it answers
+ * whether *this* payment can go through. The ⌄ appears once there is a Solana
+ * wallet to choose.
  */
 
-import { truncateAddress } from '@nightmarket/shared';
+import { chainName, SOLANA_CHAIN_ID, truncateAddress } from '@nightmarket/shared';
 import { radius, space } from '@nightmarket/theme';
 import { isPaymentQr, waitForPaymentQrSupport } from '@yodlpay/react-native';
 import {
@@ -114,7 +125,9 @@ import { IconChevron, IconFinder, IconPhoto, IconTorch } from '~/ui/Icon';
 import { Screen } from '~/ui/Screen';
 import { Txt } from '~/ui/Txt';
 import { useColors } from '~/ui/theme';
-import { useBalance } from '~/wallet/useBalance';
+import { PayFromSheet } from '~/wallet/PayFromSheet';
+import { BALANCE_CHAIN_ID, useBalance } from '~/wallet/useBalance';
+import { usePayFrom } from '~/wallet/usePayFrom';
 import { useSolanaWallet } from '~/wallet/useSolanaWallet';
 import { useWallet } from '~/wallet/useWallet';
 
@@ -181,12 +194,13 @@ export default function Scanner() {
   const { width } = useWindowDimensions();
   const wallet = useWallet();
   const solana = useSolanaWallet();
-  const balance = useBalance(
-    wallet.provider,
-    wallet.address,
-    wallet.chainId,
-    solana?.address ?? null,
-  );
+  const { payFrom, setPayFrom } = usePayFrom();
+  const [choosing, setChoosing] = useState(false);
+  // Storage not read yet reads as Base, the default; nothing is paid from here.
+  const onSolana = payFrom === 'solana';
+  const paying = onSolana ? solana?.address : wallet.address;
+  const network = chainName(onSolana ? SOLANA_CHAIN_ID : BALANCE_CHAIN_ID);
+  const balance = useBalance(onSolana ? null : wallet, onSolana ? (solana?.address ?? null) : null);
   // The third value is easy to miss and matters: `requestPermission` can only
   // ever show the OS dialog once Android is still willing to ask. `getPermission`
   // re-reads the current state, which is the only way to notice a change the user
@@ -485,32 +499,41 @@ export default function Scanner() {
               floated as a chip: it is the one thing down here with a value in
               it, it answers "what is about to pay for this", and the chevron
               says it goes somewhere. */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Your wallet and activity"
-            onPress={() => router.push('/(market)/activity')}
-            style={({ pressed }) => [styles.walletStrip, pressed ? styles.pressed : null]}
-          >
-            <View style={styles.walletIdentity}>
-              <Txt variant="caption" style={styles.onCameraDim}>
-                Paying from
-              </Txt>
-              <Txt variant="mono" numberOfLines={1} style={styles.onCamera}>
-                {wallet.address ? truncateAddress(wallet.address) : 'connecting…'}
-              </Txt>
-              {/* Either wallet can pay, so the strip names both. */}
-              {solana ? (
-                <Txt variant="mono" numberOfLines={1} style={styles.onCameraDim}>
-                  {truncateAddress(solana.address)}
+          <View style={styles.walletStrip}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Paying from ${network}${solana ? ', change wallet' : ''}`}
+              disabled={!solana}
+              onPress={tap(() => setChoosing(true))}
+              style={({ pressed }) => [styles.walletIdentity, pressed ? styles.pressed : null]}
+            >
+              <View style={styles.walletNetwork}>
+                <Txt variant="caption" style={styles.onCameraDim}>
+                  Paying from {network}
                 </Txt>
-              ) : null}
-            </View>
+                {/* The chevron, turned down: this opens a choice in place,
+                    where the one on the right goes somewhere. */}
+                {solana ? (
+                  <View style={styles.chevronDown}>
+                    <IconChevron size={14} color={DIM} />
+                  </View>
+                ) : null}
+              </View>
+              <Txt variant="mono" numberOfLines={1} style={styles.onCamera}>
+                {paying ? truncateAddress(paying) : 'connecting…'}
+              </Txt>
+            </Pressable>
             {/* The strip already answers "which wallet is paying"; the balance
                 answers "can it" — the more useful fact to know before
                 committing to a code at a stall. A failed or not-yet-ready read
                 is a dash, never `$0.00`: a confident zero here would be a claim
                 about money that might just be a bad RPC call. */}
-            <View style={styles.walletMore}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Your activity"
+              onPress={() => router.push('/(market)/activity')}
+              style={({ pressed }) => [styles.walletMore, pressed ? styles.pressed : null]}
+            >
               {balance.data ? (
                 <Txt variant="amountRow" style={styles.onCamera}>
                   {balance.data.amount}
@@ -523,10 +546,21 @@ export default function Scanner() {
                 <ActivityIndicator size="small" color={DIM} />
               )}
               <IconChevron size={16} color={DIM} />
-            </View>
-          </Pressable>
+            </Pressable>
+          </View>
         </View>
       </View>
+
+      {solana ? (
+        <PayFromSheet
+          open={choosing}
+          onClose={() => setChoosing(false)}
+          value={onSolana ? 'solana' : 'evm'}
+          onChange={setPayFrom}
+          wallet={wallet}
+          solanaAddress={solana.address}
+        />
+      ) : null}
     </View>
   );
 }
@@ -718,6 +752,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     backgroundColor: CHROME,
   },
-  walletIdentity: { gap: 2, flexShrink: 1 },
-  walletMore: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  walletIdentity: { gap: 2, flexShrink: 1, alignSelf: 'stretch', justifyContent: 'center' },
+  walletNetwork: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  chevronDown: { transform: [{ rotate: '90deg' }] },
+  walletMore: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    gap: space.xs,
+  },
 });

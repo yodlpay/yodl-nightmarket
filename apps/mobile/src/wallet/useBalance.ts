@@ -126,15 +126,23 @@ export interface Balance {
  * be served Base's number from cache.
  *
  * Two queries, one per wallet, under the same `balance` prefix, so the
- * settlement invalidation and a pull refresh both. Each caches its own `bigint`
- * and the sum is formatted here, on the way out.
+ * settlement invalidation and a pull refresh reach both. Each caches its own
+ * `bigint` and the sum is formatted here, on the way out.
+ *
+ * A wallet passed as `null` is left out of the sum rather than waited for: the
+ * Activity card counts both, and the scanner counts only the one that pays.
+ * Both queries read the same cache, so asking for one wallet costs no call.
  */
 export function useBalance(
-  provider: EIP1193Provider | null,
-  address: string | null,
-  chainId: number | null,
+  evmWallet: {
+    provider: EIP1193Provider | null;
+    address: string | null;
+    chainId: number | null;
+  } | null,
   solanaAddress: string | null,
 ) {
+  const { provider = null, address = null, chainId = null } = evmWallet ?? {};
+
   const evm = useQuery({
     queryKey: BALANCE_KEY(chainId, address),
     queryFn: async (): Promise<bigint> => {
@@ -181,11 +189,12 @@ export function useBalance(
     enabled: solanaAddress !== null,
   });
 
-  // Without a Solana wallet there is nothing to wait for or to add.
-  const reads = solanaAddress ? [evm, solana] : [evm];
-  const units = reads.every((read) => read.data !== undefined)
-    ? reads.reduce((sum, read) => sum + (read.data ?? 0n), 0n)
-    : undefined;
+  // A wallet still connecting is in the sum and waited for; one left out isn't.
+  const reads = [...(evmWallet ? [evm] : []), ...(solanaAddress ? [solana] : [])];
+  const units =
+    reads.length > 0 && reads.every((read) => read.data !== undefined)
+      ? reads.reduce((sum, read) => sum + (read.data ?? 0n), 0n)
+      : undefined;
 
   return {
     data:
