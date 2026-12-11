@@ -7,12 +7,19 @@
  * There is no home screen behind this — the feed, the wallet and Yodl's own
  * surfaces all hang off the bar at the bottom.
  *
- * `isPaymentQr` is the important line in this file. It is a pure helper — no SDK
- * instance, no provider — so it can guard *before* anything is mounted, and the
- * Yodl docs call skipping it "the most common cause of a blank payment screen":
+ * `isPaymentQr` is the important line in this file. It needs no SDK instance and
+ * no provider, so it can guard *before* anything is mounted, and the Yodl docs
+ * call skipping it "the most common cause of a blank payment screen":
  * `<YodlPayment>` renders nothing for a QR it doesn't recognise rather than
  * erroring, so an unguarded push lands the user on an empty screen with no way to
  * tell whether it's broken or still loading.
+ *
+ * It answers from Yodl's catalogue of payment codes, which the SDK reads once at
+ * launch (`app/_layout.tsx` creates it), and until that read lands it says no to
+ * every code. So the camera and the photo tile stay disarmed until
+ * `waitForPaymentQrSupport()` resolves, and the caption says why: a code scanned
+ * in the first moments after launch is neither turned away nor held in a wait
+ * the user can't see.
  *
  * Rejected codes are deliberately *not* silent. A camera that quietly ignores a QR
  * is indistinguishable from one that isn't focusing, and a user will stand there
@@ -73,11 +80,22 @@
  * a code at a stall. The chevron still says the row goes somewhere, so the
  * destination and the identity half are unchanged; only the second column's
  * content is.
+ *
+ * ── Paying from Base or Solana ────────────────────────────────────────────────
+ *
+ * The payer has two wallets and Yodl is handed one, so the strip is also where
+ * the choice lives — the Venmo, Setel and Grab shape: what pays is stated at the
+ * scan and changed only when wanted, so no payment costs an extra tap. The
+ * strip is two targets now. Its identity half ("Paying from Base ⌄") opens the
+ * Pay from sheet, and the balance half still goes to Activity, which is the
+ * only way there. The balance is the chosen wallet's, not the total: it answers
+ * whether *this* payment can go through. The ⌄ appears once there is a Solana
+ * wallet to choose.
  */
 
-import { truncateAddress } from '@nightmarket/shared';
+import { chainName, SOLANA_CHAIN_ID, truncateAddress } from '@nightmarket/shared';
 import { radius, space } from '@nightmarket/theme';
-import { isPaymentQr } from '@yodlpay/react-native';
+import { isPaymentQr, waitForPaymentQrSupport } from '@yodlpay/react-native';
 import {
   CameraView,
   type PermissionResponse,
@@ -107,7 +125,10 @@ import { IconChevron, IconFinder, IconPhoto, IconTorch } from '~/ui/Icon';
 import { Screen } from '~/ui/Screen';
 import { Txt } from '~/ui/Txt';
 import { useColors } from '~/ui/theme';
-import { useBalance } from '~/wallet/useBalance';
+import { PayFromSheet } from '~/wallet/PayFromSheet';
+import { BALANCE_CHAIN_ID, useBalance } from '~/wallet/useBalance';
+import { usePayFrom } from '~/wallet/usePayFrom';
+import { useSolanaWallet } from '~/wallet/useSolanaWallet';
 import { useWallet } from '~/wallet/useWallet';
 
 /** How long a rejection stays on screen before the scanner re-arms. */
@@ -172,7 +193,14 @@ export default function Scanner() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const wallet = useWallet();
-  const balance = useBalance(wallet.provider, wallet.address, wallet.chainId);
+  const solana = useSolanaWallet();
+  const { payFrom, setPayFrom } = usePayFrom();
+  const [choosing, setChoosing] = useState(false);
+  // Storage not read yet reads as Base, the default; nothing is paid from here.
+  const onSolana = payFrom === 'solana';
+  const paying = onSolana ? solana?.address : wallet.address;
+  const network = chainName(onSolana ? SOLANA_CHAIN_ID : BALANCE_CHAIN_ID);
+  const balance = useBalance(onSolana ? null : wallet, onSolana ? (solana?.address ?? null) : null);
   // The third value is easy to miss and matters: `requestPermission` can only
   // ever show the OS dialog once Android is still willing to ask. `getPermission`
   // re-reads the current state, which is the only way to notice a change the user
@@ -182,6 +210,11 @@ export default function Scanner() {
   const [torch, setTorch] = useState(false);
   const [rejection, setRejection] = useState<string | null>(null);
   const [checkingImage, setCheckingImage] = useState(false);
+  const [qrSupport, setQrSupport] = useState(false);
+
+  useEffect(() => {
+    void waitForPaymentQrSupport().then(() => setQrSupport(true));
+  }, []);
 
   /**
    * Expo Router keeps this screen mounted underneath whatever is pushed on top of
@@ -323,7 +356,7 @@ export default function Scanner() {
           // Narrowing to QR keeps the decoder off barcode symbologies no merchant
           // will present, which measurably reduces false reads in low light.
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-          onBarcodeScanned={({ data }) => onScanned(data)}
+          onBarcodeScanned={qrSupport ? ({ data }) => onScanned(data) : undefined}
         />
       ) : null}
 
@@ -355,8 +388,8 @@ export default function Scanner() {
               accessibilityRole="button"
               // The icon is decorative; the label is the whole accessible name.
               accessibilityLabel="Open photo"
-              accessibilityState={{ busy: checkingImage }}
-              disabled={checkingImage}
+              accessibilityState={{ busy: checkingImage, disabled: !qrSupport }}
+              disabled={checkingImage || !qrSupport}
               onPress={tap(() => void scanFromLibrary())}
               style={({ pressed }) => [styles.photo, pressed ? styles.pressed : null]}
             >
@@ -455,7 +488,7 @@ export default function Scanner() {
                 style={[styles.captionText, rejection ? styles.onReject : null]}
                 accessibilityLiveRegion="polite"
               >
-                {rejection ?? 'Scan a Yodl payment code'}
+                {rejection ?? (qrSupport ? 'Scan a Yodl payment code' : 'Loading payment codes…')}
               </Txt>
             </View>
           </View>
@@ -466,26 +499,41 @@ export default function Scanner() {
               floated as a chip: it is the one thing down here with a value in
               it, it answers "what is about to pay for this", and the chevron
               says it goes somewhere. */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Your wallet and activity"
-            onPress={() => router.push('/(market)/activity')}
-            style={({ pressed }) => [styles.walletStrip, pressed ? styles.pressed : null]}
-          >
-            <View style={styles.walletIdentity}>
-              <Txt variant="caption" style={styles.onCameraDim}>
-                Paying from
-              </Txt>
+          <View style={styles.walletStrip}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Paying from ${network}${solana ? ', change wallet' : ''}`}
+              disabled={!solana}
+              onPress={tap(() => setChoosing(true))}
+              style={({ pressed }) => [styles.walletIdentity, pressed ? styles.pressed : null]}
+            >
+              <View style={styles.walletNetwork}>
+                <Txt variant="caption" style={styles.onCameraDim}>
+                  Paying from {network}
+                </Txt>
+                {/* The chevron, turned down: this opens a choice in place,
+                    where the one on the right goes somewhere. */}
+                {solana ? (
+                  <View style={styles.chevronDown}>
+                    <IconChevron size={14} color={DIM} />
+                  </View>
+                ) : null}
+              </View>
               <Txt variant="mono" numberOfLines={1} style={styles.onCamera}>
-                {wallet.address ? truncateAddress(wallet.address) : 'connecting…'}
+                {paying ? truncateAddress(paying) : 'connecting…'}
               </Txt>
-            </View>
+            </Pressable>
             {/* The strip already answers "which wallet is paying"; the balance
                 answers "can it" — the more useful fact to know before
                 committing to a code at a stall. A failed or not-yet-ready read
                 is a dash, never `$0.00`: a confident zero here would be a claim
                 about money that might just be a bad RPC call. */}
-            <View style={styles.walletMore}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Your activity"
+              onPress={() => router.push('/(market)/activity')}
+              style={({ pressed }) => [styles.walletMore, pressed ? styles.pressed : null]}
+            >
               {balance.data ? (
                 <Txt variant="amountRow" style={styles.onCamera}>
                   {balance.data.amount}
@@ -498,10 +546,21 @@ export default function Scanner() {
                 <ActivityIndicator size="small" color={DIM} />
               )}
               <IconChevron size={16} color={DIM} />
-            </View>
-          </Pressable>
+            </Pressable>
+          </View>
         </View>
       </View>
+
+      {solana ? (
+        <PayFromSheet
+          open={choosing}
+          onClose={() => setChoosing(false)}
+          value={onSolana ? 'solana' : 'evm'}
+          onChange={setPayFrom}
+          wallet={wallet}
+          solanaAddress={solana.address}
+        />
+      ) : null}
     </View>
   );
 }
@@ -693,6 +752,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     backgroundColor: CHROME,
   },
-  walletIdentity: { gap: 2, flexShrink: 1 },
-  walletMore: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  walletIdentity: { gap: 2, flexShrink: 1, alignSelf: 'stretch', justifyContent: 'center' },
+  walletNetwork: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  chevronDown: { transform: [{ rotate: '90deg' }] },
+  walletMore: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'stretch',
+    gap: space.xs,
+  },
 });

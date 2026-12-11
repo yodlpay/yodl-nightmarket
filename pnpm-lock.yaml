@@ -81,15 +81,18 @@ importers:
       '@privy-io/expo-native-extensions':
         specifier: 0.0.12
         version: 0.0.12(expo@57.0.10)(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+      '@scure/base':
+        specifier: ^1.2.6
+        version: 1.2.6
       '@tanstack/react-query':
         specifier: 5.101.4
         version: 5.101.4(react@19.2.3)
       '@yodlpay/react-native':
-        specifier: ^0.13.4
-        version: 0.13.4(react-native-webview@13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
+        specifier: ^0.18.3
+        version: 0.18.3(react-native-webview@13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
       '@yodlpay/react-native-eip-7702-provider':
-        specifier: ^0.7.0
-        version: 0.7.0(react-native-get-random-values@1.11.0(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3)))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))
+        specifier: ^0.7.2
+        version: 0.7.2(react-native-get-random-values@1.11.0(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3)))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(typescript@6.0.3)(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))
       expo:
         specifier: ~57.0.10
         version: 57.0.10(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(@expo/metro-runtime@57.0.8)(expo-router@57.0.10)(react-native-webview@13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native-worklets@0.10.1(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)
@@ -196,9 +199,15 @@ importers:
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@22.20.1)(vite@8.2.0(@types/node@22.20.1)(esbuild@0.28.1)(terser@5.49.1)(tsx@4.23.5)(yaml@2.9.0))
 
   packages/shared:
     dependencies:
+      '@yodlpay/tokenlists':
+        specifier: ^1.19.0
+        version: 1.19.0(viem@2.55.5(typescript@5.9.3)(zod@4.4.3))
       viem:
         specifier: 2.55.5
         version: 2.55.5(typescript@5.9.3)(zod@4.4.3)
@@ -220,6 +229,9 @@ packages:
 
   '@adobe/css-tools@4.5.0':
     resolution: {integrity: sha512-6OzddxPio9UiWTCemp4N8cYLV2ZN1ncRnV1cVGtve7dhPOtRkleRyx32GQCYSwDYgaHU3USMm84tNsvKzRCa1Q==}
+
+  '@adraffy/ens-normalize.ts@1.0.1':
+    resolution: {integrity: sha512-7wvZTCkt4A/beL2KqvUVBftZvyugvqANY74YFkTOLwX4JtsgIBOMGogItvGrd+yOg2ctDkvrZ6+HV0WtsZ6Q9g==}
 
   '@adraffy/ens-normalize@1.11.1':
     resolution: {integrity: sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ==}
@@ -1066,13 +1078,29 @@ packages:
     resolution: {integrity: sha512-2I0gnIVPtfnMw9ee9h1dJG7tp81+8Ob3OJb3Mv37rx5L40/b0i7djjCVvGOVqc9AEIQyvyu1i6ypKdFw8R8gQw==}
     engines: {node: ^14.21.3 || >=16}
 
+  '@noble/ciphers@2.5.0':
+    resolution: {integrity: sha512-8GB6VZwFrAex77/Mu3UBHhoTKxod8lc0yXxoGyhhyp9uXDLBVE4LoIQCJyOcQInmU7s7GcT0jqa3Vm7aTu7Xww==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/curves@1.9.1':
     resolution: {integrity: sha512-k11yZxZg+t+gWvBbIswW0yoJlu8cHOC7dhunwOzoWH/mXGBiYyR4YY6hAEK/3EUs4UpB8la1RfdRpeGsFHkWsA==}
     engines: {node: ^14.21.3 || >=16}
 
+  '@noble/curves@2.5.0':
+    resolution: {integrity: sha512-5PmvPl+TYtKIANX9oGbLxmwjRI2LDwO4jtu5KdHZxm+jVKpRcs8BGlBj3kZjIPkYnVMyEzEzdSXHtsuhcMuidQ==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
+
+  '@noble/hashes@2.5.0':
+    resolution: {integrity: sha512-SJV8dKyHXdSX3YveupF9LGoP5fzCZVsB0uC9m30zc0b3/K6yElQq4VKAaCnw06yr2/sznoE7FrBBFRVtiUi7nA==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/post-quantum@0.8.0':
+    resolution: {integrity: sha512-9ce7fJde2iItyW7zUS4GH3d3xhOshmLs9+a7Lv1nKyNELuLs0ylq9+wT6ASuERGjac0wH0MqaNlMcCAJRDYAtw==}
+    engines: {node: '>= 20.19.0'}
 
   '@oxc-project/types@0.142.0':
     resolution: {integrity: sha512-7W+2q5AKQVU36fkaryontrHn3YDt1RyUYXatw9i5H8ocYe2sPKSFB6eS8WNPeRKiN1qAWWZUPm7gwFzJGrccqQ==}
@@ -1548,11 +1576,20 @@ packages:
   '@scure/base@1.2.6':
     resolution: {integrity: sha512-g/nm5FgUa//MCj1gV09zTJTaM6KBAHqLN907YVQqf7zC49+DcO4B1so4ZX07Ef10Twr6nuqYEH9GEggFXA4Fmg==}
 
+  '@scure/base@2.5.1':
+    resolution: {integrity: sha512-pi38Cjk4fPUzffos11L3gf7w5WQMcY1PUG96T7FNb7OOdUxpvJaKg/SCSU/O8xaDqoJdcfDj1w3bz75wYW6fqQ==}
+
   '@scure/bip32@1.7.0':
     resolution: {integrity: sha512-E4FFX/N3f4B80AKWp5dP6ow+flD1LQZo/w8UnLGYZO674jS6YnYeepycOOksv+vLPSpgN35wgKgy+ybfTb2SMw==}
 
+  '@scure/bip32@2.5.0':
+    resolution: {integrity: sha512-ZdQ3fO9XtSEu1iyJLMAmR3r0Io7UYqIXrOod+SJnlYqtTaWNXqcuVOFanSIGXQ5C6a8ZjkunHWu8be5X7eAElg==}
+
   '@scure/bip39@1.6.0':
     resolution: {integrity: sha512-+lF0BbLiJNwVlev4eKelw1WWLaiKXw7sSl8T6FvBlWkdX+94aGJ4o8XjUdlyhTCjd8c+B3KT3JfS8P0bLRNU6A==}
+
+  '@scure/bip39@2.5.0':
+    resolution: {integrity: sha512-xkr8ksnPEvrofXL/xO/hPejbGKQgWY7+trEyCOdV7ZcY+mZFbTHCgZEcEaRg73gU8UXXl1NxAlNRKwalsksLnA==}
 
   '@sinclair/typebox@0.27.12':
     resolution: {integrity: sha512-hhyNJ+nbR6ZR7pToHvllEFun9TL0sbL+tk/ON75lo+Xas054uez98qRbsuNt7MBCyZKK4+8Yli/OAGZhmfBZ/g==}
@@ -1696,30 +1733,41 @@ packages:
     engines: {node: '>=14.6'}
     deprecated: this version has critical issues, please update to the latest version
 
-  '@yodlpay/react-native-eip-7702-provider@0.7.0':
-    resolution: {integrity: sha512-Qb6HyRm56DXUcSDNesAj6wRKPbfdfre5oK+k7LFP0pi/NHYhNwKd2fZhZ4jpWB3VT6um3/OilHtcdwMnE6AyYw==}
+  '@yodlpay/react-native-eip-7702-provider@0.7.2':
+    resolution: {integrity: sha512-ahCG0OFx6Gojq2FQCWpUjv5AH1qi6KHMyHfrBAPsCFo4XoKur0qIU5ktfLwAIOu7uDoOewgApAei+zBBKDmXcQ==}
     engines: {node: '>=18'}
     peerDependencies:
       react-native: '>=0.72.0'
       react-native-get-random-values: '>=1.11.0'
       viem: '>=2.55.0'
 
-  '@yodlpay/react-native@0.13.4':
-    resolution: {integrity: sha512-Bglz7OrgiORC3mepEO+NGFRvxGzAkyRWyb8n9XoIVFtn3fVlipW8r0mmyJN8AW1MZXFS6ww09w+Cun/Yh/zLmg==}
+  '@yodlpay/react-native@0.18.3':
+    resolution: {integrity: sha512-tGpYCnpNpXIuar44d8JL2mFQcdnSGSNUwbmD2FAWP3DtnKmfRpO7uD/kKyNMr2rYMrL6HhKXchM06N/WDbpi7Q==}
     engines: {node: '>=18'}
     peerDependencies:
       react: ^19.2.0
       react-native: '>=0.72.0'
       react-native-webview: '>=13.0.0'
 
-  '@yodlpay/tokenlists@1.11.0':
-    resolution: {integrity: sha512-8niqbyMmq5x6dc+n6aa+K4I5f0PbfbnYUlEglx7sf+XkAGuDGLTfbh5V87SN2HEmhuvEGpSj1BUfFBqNZfxggg==}
+  '@yodlpay/tokenlists@1.19.0':
+    resolution: {integrity: sha512-IpQ3guY0/ZoljwDSyxYBc9JGqX8da8QnubKQarmkZcsbnfkiqTaE1j45ofsiwAgiTkvRFfury8FDVrMcgpvNcw==}
     engines: {node: '>=18'}
     peerDependencies:
       viem: '>=2.55.0'
 
   abitype@1.2.3:
     resolution: {integrity: sha512-Ofer5QUnuUdTFsBRwARMoWKOH1ND5ehwYhJ3OJ/BQO+StkwQjHw0XyVh4vDttzHB7QOFhPHa/o413PJ82gU/Tg==}
+    peerDependencies:
+      typescript: '>=5.0.4'
+      zod: ^3.22.0 || ^4.0.0
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+      zod:
+        optional: true
+
+  abitype@1.3.0:
+    resolution: {integrity: sha512-fk6Te+bojIFrMvMZrnOO+SxCB+RUksTGOzq/60ZRvs1L+BVzvi2bqt9L3W/17ZLdZsyM1FuYf65P5nlmoiH1Bg==}
     peerDependencies:
       typescript: '>=5.0.4'
       zod: ^3.22.0 || ^4.0.0
@@ -3007,6 +3055,17 @@ packages:
       typescript:
         optional: true
 
+  ox@1.10.4:
+    resolution: {integrity: sha512-Eli5JKJRUv8EwKWs7jhsXq2+zAZoy1o5M8Ra0iVF3DXvONsiZbAdttDID8PxNvue3zHhrhG1TuG2DHE2FQv6qA==}
+    peerDependencies:
+      fastslhdsa: ^0.1.0
+      typescript: '>=5.7.0'
+    peerDependenciesMeta:
+      fastslhdsa:
+        optional: true
+      typescript:
+        optional: true
+
   p-limit@2.3.0:
     resolution: {integrity: sha512-//88mFWSJx8lxCzwdAABTJL2MyWB12+eIY7MDL2SqLmAkeKU9qxRvWuSyTjm3FUmpBEMuFfckAIqEaVGUDxb6w==}
     engines: {node: '>=6'}
@@ -3045,14 +3104,10 @@ packages:
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
 
-  permissionless@0.4.1:
-    resolution: {integrity: sha512-RhSLhA3Aw3gc1il6unWYfo1K+GBQNGBMSEVwv2gJQN6Ryxv6VoYtutRyIIQ279bPHu6WlRutbw/IxRC8giNamQ==}
+  permissionless@0.5.2:
+    resolution: {integrity: sha512-aOLRxvYExyHWQyOPbxuHTAuaQBVitNUlp60Zbrgr4Id9jwY2j5VwXIYMnAdmQkQ2b1rQDmZs7E3ZQFT65KX/7w==}
     peerDependencies:
-      ox: ^0.11.3
       viem: ^2.44.4
-    peerDependenciesMeta:
-      ox:
-        optional: true
 
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -3915,6 +3970,8 @@ packages:
 snapshots:
 
   '@adobe/css-tools@4.5.0': {}
+
+  '@adraffy/ens-normalize.ts@1.0.1': {}
 
   '@adraffy/ens-normalize@1.11.1': {}
 
@@ -4951,11 +5008,24 @@ snapshots:
 
   '@noble/ciphers@1.3.0': {}
 
+  '@noble/ciphers@2.5.0': {}
+
   '@noble/curves@1.9.1':
     dependencies:
       '@noble/hashes': 1.8.0
 
+  '@noble/curves@2.5.0':
+    dependencies:
+      '@noble/hashes': 2.5.0
+
   '@noble/hashes@1.8.0': {}
+
+  '@noble/hashes@2.5.0': {}
+
+  '@noble/post-quantum@0.8.0':
+    dependencies:
+      '@noble/curves': 2.5.0
+      '@noble/hashes': 2.5.0
 
   '@oxc-project/types@0.142.0': {}
 
@@ -5401,16 +5471,28 @@ snapshots:
 
   '@scure/base@1.2.6': {}
 
+  '@scure/base@2.5.1': {}
+
   '@scure/bip32@1.7.0':
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
       '@scure/base': 1.2.6
 
+  '@scure/bip32@2.5.0':
+    dependencies:
+      '@noble/curves': 2.5.0
+      '@noble/hashes': 2.5.0
+      '@scure/base': 2.5.1
+
   '@scure/bip39@1.6.0':
     dependencies:
       '@noble/hashes': 1.8.0
       '@scure/base': 1.2.6
+
+  '@scure/bip39@2.5.0':
+    dependencies:
+      '@noble/hashes': 2.5.0
 
   '@sinclair/typebox@0.27.12': {}
 
@@ -5555,23 +5637,30 @@ snapshots:
 
   '@xmldom/xmldom@0.9.10': {}
 
-  '@yodlpay/react-native-eip-7702-provider@0.7.0(react-native-get-random-values@1.11.0(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3)))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))':
+  '@yodlpay/react-native-eip-7702-provider@0.7.2(react-native-get-random-values@1.11.0(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3)))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(typescript@6.0.3)(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))':
     dependencies:
-      '@yodlpay/tokenlists': 1.11.0(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))
-      permissionless: 0.4.1(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))
+      '@yodlpay/tokenlists': 1.19.0(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))
+      permissionless: 0.5.2(typescript@6.0.3)(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))
       react-native: 0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3)
       react-native-get-random-values: 1.11.0(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))
       viem: 2.55.5(typescript@6.0.3)(zod@4.4.3)
     transitivePeerDependencies:
-      - ox
+      - fastslhdsa
+      - typescript
 
-  '@yodlpay/react-native@0.13.4(react-native-webview@13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)':
+  '@yodlpay/react-native@0.18.3(react-native-webview@13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)':
     dependencies:
       react: 19.2.3
       react-native: 0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3)
       react-native-webview: 13.16.1(react-native@0.86.2(@babel/core@7.29.7)(@react-native/metro-config@0.86.2(@babel/core@7.29.7))(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)
 
-  '@yodlpay/tokenlists@1.11.0(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))':
+  '@yodlpay/tokenlists@1.19.0(viem@2.55.5(typescript@5.9.3)(zod@4.4.3))':
+    dependencies:
+      ajv: 8.20.0
+      ajv-formats: 3.0.1(ajv@8.20.0)
+      viem: 2.55.5(typescript@5.9.3)(zod@4.4.3)
+
+  '@yodlpay/tokenlists@1.19.0(viem@2.55.5(typescript@6.0.3)(zod@4.4.3))':
     dependencies:
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
@@ -5583,6 +5672,11 @@ snapshots:
       zod: 4.4.3
 
   abitype@1.2.3(typescript@6.0.3)(zod@4.4.3):
+    optionalDependencies:
+      typescript: 6.0.3
+      zod: 4.4.3
+
+  abitype@1.3.0(typescript@6.0.3)(zod@4.4.3):
     optionalDependencies:
       typescript: 6.0.3
       zod: 4.4.3
@@ -6962,6 +7056,21 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
+  ox@1.10.4(typescript@6.0.3):
+    dependencies:
+      '@adraffy/ens-normalize.ts': 1.0.1
+      '@noble/ciphers': 2.5.0
+      '@noble/curves': 2.5.0
+      '@noble/hashes': 2.5.0
+      '@noble/post-quantum': 0.8.0
+      '@scure/bip32': 2.5.0
+      '@scure/bip39': 2.5.0
+      abitype: 1.3.0(typescript@6.0.3)(zod@4.4.3)
+      eventemitter3: 5.0.1
+      zod: 4.4.3
+    optionalDependencies:
+      typescript: 6.0.3
+
   p-limit@2.3.0:
     dependencies:
       p-try: 2.2.0
@@ -6991,9 +7100,13 @@ snapshots:
 
   pathe@2.0.3: {}
 
-  permissionless@0.4.1(viem@2.55.5(typescript@6.0.3)(zod@4.4.3)):
+  permissionless@0.5.2(typescript@6.0.3)(viem@2.55.5(typescript@6.0.3)(zod@4.4.3)):
     dependencies:
+      ox: 1.10.4(typescript@6.0.3)
       viem: 2.55.5(typescript@6.0.3)(zod@4.4.3)
+    transitivePeerDependencies:
+      - fastslhdsa
+      - typescript
 
   picocolors@1.1.1: {}
 

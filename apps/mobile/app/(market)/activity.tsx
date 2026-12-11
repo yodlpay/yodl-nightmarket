@@ -55,7 +55,7 @@
  */
 
 import type { NightmarketPayment } from '@nightmarket/shared';
-import { chainName, truncateAddress } from '@nightmarket/shared';
+import { chainName, SOLANA_CHAIN_ID, truncateAddress } from '@nightmarket/shared';
 import { space } from '@nightmarket/theme';
 import { usePrivy } from '@privy-io/expo';
 import { router } from 'expo-router';
@@ -71,6 +71,7 @@ import { Screen } from '~/ui/Screen';
 import { Txt } from '~/ui/Txt';
 import { useColors, useInvertedColors } from '~/ui/theme';
 import { useBalance } from '~/wallet/useBalance';
+import { useSolanaWallet } from '~/wallet/useSolanaWallet';
 import { useWallet } from '~/wallet/useWallet';
 
 /** The pill plus the breathing room above it, so the list can clear itself. */
@@ -81,8 +82,9 @@ export default function Activity() {
   const insets = useSafeAreaInsets();
   const { logout } = usePrivy();
   const wallet = useWallet();
+  const solana = useSolanaWallet();
   const feed = useFeed(wallet.address);
-  const balance = useBalance(wallet.provider, wallet.address, wallet.chainId);
+  const balance = useBalance(wallet, solana?.address ?? null);
 
   // One list out of every page fetched so far. `pages` is append-only, so a row
   // never moves because a later page arrived — and the day grouping runs over
@@ -184,7 +186,12 @@ export default function Activity() {
         }
         ListHeaderComponent={
           <View style={styles.top}>
-            <WalletCard address={wallet.address} chainId={wallet.chainId} balance={balance} />
+            <WalletCard
+              address={wallet.address}
+              chainId={wallet.chainId}
+              solanaAddress={solana?.address ?? null}
+              balance={balance}
+            />
           </View>
         }
         // No card. A grey slab the shape of a payment row reads as a disabled
@@ -322,9 +329,14 @@ function dayTitle(date: Date, now: Date): string {
  *                         `tone="error"`: a failed RPC read is not a failed
  *                         payment, and `tone` picks from the screen's palette
  *                         which is the wrong one on this card anyway.
- *   read                  "$24.10" plus "USDC · Base". "$0.00" is this state,
+ *   read                  "$24.10" plus "USDC · Base + Solana". "$0.00" is this state,
  *                         not a fourth one — an empty wallet is a read that
  *                         succeeded.
+ *
+ * The Solana wallet is a second identity line under the first, and its USDC is
+ * in the hero: the payer can pay from either wallet, so "Spendable" is both. The
+ * sub-line names the networks counted rather than splitting the figure, because
+ * the card states one number and a breakdown under it would be a second hero.
  *
  * The sub-line is occupied in all three and Top up sits under it in all three,
  * so the card is one fixed height. It used to show Top up only at zero, which
@@ -339,10 +351,12 @@ function dayTitle(date: Date, now: Date): string {
 function WalletCard({
   address,
   chainId,
+  solanaAddress,
   balance,
 }: {
   address: string | null;
   chainId: number | null;
+  solanaAddress: string | null;
   /** Whatever the hook returns — the card reads `data` and `error`, nothing else. */
   balance: ReturnType<typeof useBalance>;
 }) {
@@ -353,7 +367,11 @@ function WalletCard({
   // An em dash for a value we don't have, so an unread balance and an unsettled
   // feed row say "not known" in exactly one voice.
   const hero = balance.data?.amount ?? '—';
-  const token = chain ? `USDC · ${chain}` : 'USDC';
+  // The networks in the hero, named in the order the identity lines are.
+  const counted = [chain, solanaAddress ? chainName(SOLANA_CHAIN_ID) : null]
+    .filter(Boolean)
+    .join(' + ');
+  const token = counted ? `USDC · ${counted}` : 'USDC';
 
   return (
     <Card tone="inverted" lifted>
@@ -366,10 +384,13 @@ function WalletCard({
           balance.error
             ? 'Spendable, balance unavailable'
             : balance.data
-              ? `Spendable, ${balance.data.amount} ${balance.data.token} on ${chainName(balance.data.chainId)}`
+              ? `Spendable, ${balance.data.amount} ${balance.data.token} on ${counted}`
               : 'Spendable, not known yet',
           address ? `Your wallet ${wallet}` : 'wallet connecting',
-        ].join('. ')}
+          solanaAddress ? `Your Solana wallet ${truncateAddress(solanaAddress, 8, 6)}` : null,
+        ]
+          .filter(Boolean)
+          .join('. ')}
       >
         <View style={styles.walletMoney}>
           <Txt variant="caption" style={{ color: flipped.textMuted }}>
@@ -431,6 +452,17 @@ function WalletCard({
             {wallet}
           </Txt>
         </View>
+
+        {solanaAddress ? (
+          <View style={styles.walletIdentity}>
+            <Txt variant="caption" style={{ color: flipped.textMuted }}>
+              {`Your wallet · ${chainName(SOLANA_CHAIN_ID)}`}
+            </Txt>
+            <Txt variant="mono" numberOfLines={1} style={{ color: flipped.textSecondary }}>
+              {truncateAddress(solanaAddress, 8, 6)}
+            </Txt>
+          </View>
+        ) : null}
       </View>
     </Card>
   );

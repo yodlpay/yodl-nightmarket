@@ -1,4 +1,7 @@
-export { isSameAddress, truncateAddress, truncateHash } from './address';
+// Yodl's own base58 check, so the app tells a Solana signature from a 0x hash
+// the way the API's intent schema does.
+export { isSolanaSignature } from '@yodlpay/tokenlists/chains';
+export { canonicalId, isSameAddress, truncateAddress, truncateHash } from './address';
 export type {
   ApiError,
   AttestationRequest,
@@ -25,6 +28,7 @@ export {
   chainFor,
   chainName,
   explorerUrl,
+  SOLANA_CHAIN_ID,
   SUPPORTED_CHAIN_IDS,
   SUPPORTED_CHAINS,
 } from './chains';

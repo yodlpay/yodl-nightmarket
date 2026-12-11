@@ -10,6 +10,18 @@
  * So this renders `HostedLoading` until the wallet is genuinely ready and only
  * then mounts the provider. Everything below it can assume a connected wallet.
  *
+ * The Solana wallet rides along beside it as `solana`, and is not waited for.
+ * With both wallets the EVM one signs the payer in to Yodl and either one can
+ * pay; a Solana wallet that arrives a moment later is added to the live page by
+ * the SDK, so holding the EVM payer back for it would only be a longer spinner.
+ *
+ * The payment surface is the exception: it passes `payFrom`, the wallet the
+ * payer chose on the scanner, and only that one is handed to Yodl. Yodl signs
+ * the payer in with the wallet it gets, so a Solana payment is made from the
+ * Solana wallet's own Yodl account. That one *is* waited for — mounting without
+ * it would sign the EVM account in instead. The EVM wallet is still waited for
+ * either way, because the record of a payment is filed under its address.
+ *
  * That is the same component `pay` hands the SDK as `renderLoading`: the wallet
  * wait and the hosted surface's own boot are one pause to the user.
  *
@@ -23,6 +35,8 @@ import { brand, nightmarketYodlTheme, space } from '@nightmarket/theme';
 import { YodlProvider, type YodlTheme } from '@yodlpay/react-native';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+import type { PayFrom } from '~/wallet/usePayFrom';
+import { useSolanaWallet } from '~/wallet/useSolanaWallet';
 import { useWallet } from '~/wallet/useWallet';
 import { HostedLoading } from './HostedLoading';
 import { sdk } from './sdk';
@@ -39,11 +53,15 @@ import { useYodl7702Provider } from './use7702Provider';
 const theme: YodlTheme = nightmarketYodlTheme;
 
 export function YodlHost({
+  payFrom,
   children,
 }: {
+  /** Hand Yodl only this wallet. Left out, it gets both. */
+  payFrom?: PayFrom;
   children: (wallet: { address: string; chainId: number }) => ReactNode;
 }) {
   const { provider, address, chainId, isConnected, error } = useWallet();
+  const solana = useSolanaWallet();
 
   // The wrapper goes on here rather than in `useWallet` because it is a Yodl
   // concern, not a Privy one: it exists solely so the hosted UI's EIP-5792 batch
@@ -51,7 +69,13 @@ export function YodlHost({
   // provider from `useWallet` and have no business behind a batching shim.
   const yodlProvider = useYodl7702Provider(provider);
 
-  if (!isConnected || !yodlProvider || !address || chainId === null) {
+  if (
+    !isConnected ||
+    !yodlProvider ||
+    !address ||
+    chainId === null ||
+    (payFrom === 'solana' && !solana)
+  ) {
     // The centring lives here rather than in `HostedLoading`: on the pay path
     // that component is drawn inside the SDK's overlay, which is already a
     // centred fill. This is also the only place a wallet that failed to
@@ -63,12 +87,18 @@ export function YodlHost({
     );
   }
 
+  const evm = { provider: yodlProvider, address, chainId };
+  const wallets =
+    payFrom === 'solana' && solana
+      ? { solana }
+      : payFrom === 'evm'
+        ? evm
+        : { ...evm, solana: solana ?? undefined };
+
   return (
     <YodlProvider
       sdk={sdk}
-      provider={yodlProvider}
-      address={address}
-      chainId={chainId}
+      {...wallets}
       theme={theme}
       // `system` rather than a pinned mode: the app follows the device, and a
       // hosted screen that stays dark inside a light app is the exact seam the

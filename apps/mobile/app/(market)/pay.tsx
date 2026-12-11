@@ -6,6 +6,10 @@
  * record until the payment settles. So the hosted UI covers choosing and signing,
  * and everything after it — waiting, settling, the receipt — is ours.
  *
+ * A Solana payment hands over from `onPaymentDetails` instead. The hosted page
+ * sends a Solana transaction itself, so `onTransactionSent` never fires for one;
+ * its `submitted` status is the first moment there is a signature to follow.
+ *
  * The record is what we render, not the SDK's bridged status. It is the same data
  * either way, but the backend's copy is signed (or pulled from Yodl's API), it
  * survives the app being backgrounded mid-payment, and it is still there when the
@@ -18,12 +22,22 @@
  *
  * The `qrData` guard stays load-bearing: `<YodlPayment>` renders *nothing* for a QR
  * it doesn't recognise, so an unguarded render is a blank screen, not an error.
+ * It waits for `waitForPaymentQrSupport`, behind the same loader the hosted page
+ * uses, because until the SDK has read Yodl's catalogue of payment codes
+ * `isPaymentQr` says no to every code and `<YodlPayment>` renders nothing — and
+ * a deep link that cold-starts the app can get here first.
  */
 
+import { isSolanaSignature, SOLANA_CHAIN_ID } from '@nightmarket/shared';
 import { brand } from '@nightmarket/theme';
-import { isPaymentQr, YodlPayment } from '@yodlpay/react-native';
+import {
+  isPaymentQr,
+  waitForPaymentQrSupport,
+  YodlPayment,
+  type YodlPaymentDetails,
+} from '@yodlpay/react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { api } from '~/api/client';
 import { invalidateWalletData, seedPendingPayment } from '~/api/hooks';
@@ -33,6 +47,7 @@ import { Gate } from '~/ui/Gate';
 import { IconFinder } from '~/ui/Icon';
 import { Txt } from '~/ui/Txt';
 import { useColors } from '~/ui/theme';
+import { usePayFrom } from '~/wallet/usePayFrom';
 import { HostedLoading } from '~/yodl/HostedLoading';
 import { useEmailAttestation } from '~/yodl/useEmailAttestation';
 import { YodlHost } from '~/yodl/YodlHost';
@@ -41,15 +56,32 @@ import { FROM_PAY } from './_layout';
 export default function Pay() {
   const { qr } = useLocalSearchParams<{ qr?: string }>();
   const [error, setError] = useState<Error | null>(null);
+  const [qrSupport, setQrSupport] = useState(false);
+  const { payFrom } = usePayFrom();
+
+  useEffect(() => {
+    void waitForPaymentQrSupport().then(() => setQrSupport(true));
+  }, []);
 
   // The scanner already checked this. Checking again is not redundant: this
   // route is reachable by deep link, and a bad `qr` param would otherwise render
-  // an empty black screen with no explanation.
-  if (!qr || !isPaymentQr(qr)) return <NotAPaymentCode />;
+  // an empty black screen with no explanation. Only once the catalogue is in:
+  // before that every code fails.
+  if (!qr) return <NotAPaymentCode />;
+  // The wallet choice is read from storage, and mounting before it lands would
+  // sign the payer in with a wallet they didn't pick.
+  if (!qrSupport || payFrom === null) {
+    return (
+      <View style={styles.wait}>
+        <HostedLoading />
+      </View>
+    );
+  }
+  if (!isPaymentQr(qr)) return <NotAPaymentCode />;
   if (error) return <PaymentError error={error} />;
 
   return (
-    <YodlHost>
+    <YodlHost payFrom={payFrom}>
       {({ address, chainId }) => (
         <PaymentSurface
           qr={qr}
@@ -82,8 +114,13 @@ function PaymentSurface({
 }) {
   const fetchEmailAttestation = useEmailAttestation('pay');
 
-  const handleTransactionSent = useCallback(
-    (txHash: string) => {
+  /**
+   * `wallet` is the EVM address for a Solana payment too. It is what the feed is
+   * read by, and with both wallets it is the account Yodl signs in. A host with
+   * only a Solana wallet passes its base58 address; the API takes either.
+   */
+  const handOver = useCallback(
+    (chainId: string, txHash: string) => {
       seedPendingPayment({ chainId, txHash, wallet: address });
 
       router.replace({
@@ -103,7 +140,21 @@ function PaymentSurface({
         .then(invalidateWalletData)
         .catch((cause) => warn('pay', 'intent not recorded', cause));
     },
-    [address, chainId],
+    [address],
+  );
+
+  const handlePaymentDetails = useCallback(
+    (details: YodlPaymentDetails) => {
+      debug('pay', `payment status → ${details.status}`);
+      // Told apart by the hash, which is a base58 signature on Solana and `0x`
+      // hex everywhere else. An EVM payment reports `submitted` too, after
+      // `onTransactionSent` has already handed it over.
+      const { hash } = details.transaction;
+      if (details.status === 'submitted' && isSolanaSignature(hash)) {
+        handOver(SOLANA_CHAIN_ID, hash);
+      }
+    },
+    [handOver],
   );
 
   return (
@@ -125,11 +176,11 @@ function PaymentSurface({
         // is a merchant waiting. Supplying the fetcher on this surface is what
         // makes that registration able to take the fast path at all.
         fetchEmailAttestation={fetchEmailAttestation}
-        onTransactionSent={handleTransactionSent}
-        // Log only. `onTransactionSent` has already moved us to our own status
-        // screen, so anything after `submitted` arrives on a surface the user has
-        // left — and the record, not a bridged status string, is what we render.
-        onPaymentDetails={(details) => debug('pay', `payment status → ${details.status}`)}
+        onTransactionSent={(txHash) => handOver(String(chainId), txHash)}
+        // Past the handover, log only: anything after `submitted` arrives on a
+        // surface the user has left, and the record, not a bridged status
+        // string, is what we render.
+        onPaymentDetails={handlePaymentDetails}
         onError={(cause) => onFatal(cause)}
       />
     </View>
@@ -190,4 +241,6 @@ function PaymentError({ error }: { error: Error }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  /** `YodlHost`'s wait frame: centred on the Ink the hosted surface will paint. */
+  wait: { flex: 1, backgroundColor: brand.surface, alignItems: 'center', justifyContent: 'center' },
 });

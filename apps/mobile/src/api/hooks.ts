@@ -178,19 +178,13 @@ export function seedPendingPayment({
   txHash,
   wallet,
 }: {
-  chainId: number;
+  chainId: string;
   txHash: string;
   wallet: string;
 }) {
-  const chain = String(chainId);
-  const payment = pendingPayment({
-    chainId: chain,
-    txHash,
-    wallet,
-    intentAt: new Date().toISOString(),
-  });
+  const payment = pendingPayment({ chainId, txHash, wallet, intentAt: new Date().toISOString() });
 
-  queryClient.setQueryData(PAYMENT_KEY(chain, txHash), payment);
+  queryClient.setQueryData(PAYMENT_KEY(chainId, txHash), payment);
 }
 
 export function useStats() {
