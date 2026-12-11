@@ -13,7 +13,7 @@
  * none. So everything here that folds case folds `0x` strings only.
  */
 
-import { isBase58Address } from '@yodlpay/tokenlists';
+import { isBase58Address } from '@yodlpay/tokenlists/chains';
 import { getAddress, isAddress, isAddressEqual } from 'viem';
 
 /**

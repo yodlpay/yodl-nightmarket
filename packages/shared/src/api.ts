@@ -26,7 +26,7 @@
  * different things.
  */
 
-import { isBase58Address, isSolanaSignature } from '@yodlpay/tokenlists';
+import { isBase58Address, isSolanaSignature } from '@yodlpay/tokenlists/chains';
 import { isAddress, isHash } from 'viem';
 import { z } from 'zod';
 import { canonicalId } from './address';

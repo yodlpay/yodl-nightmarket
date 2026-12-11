@@ -16,9 +16,13 @@
  * `@yodlpay/tokenlists`, Yodl's own registry, which shapes it like viem's (a
  * `name` and a default block explorer) so the two lookups below read it the same
  * way.
+ *
+ * Imported from its `/chains` entry, here and everywhere else in this package.
+ * The package root also loads Ajv and compiles a JSON schema at import time,
+ * which would put a validator nothing here uses on the app's cold start.
  */
 
-import { SOLANA_CHAIN } from '@yodlpay/tokenlists';
+import { SOLANA_CHAIN } from '@yodlpay/tokenlists/chains';
 import type { Chain } from 'viem/chains';
 import { arbitrum, base, mainnet, optimism, polygon } from 'viem/chains';
 
