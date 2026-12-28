@@ -250,6 +250,11 @@ docs](https://docs.yodl.me/integrations/notifications#worked-example) rather tha
 against itself — a round-trip test would pass just as happily with the wrong
 signed-string construction on both ends.
 
+`YODL_WEBHOOK_SIGNING_SECRET` starts out as the secret from that same example, so the
+walkthrough above needs no setup. Anyone can read it, and so anyone can sign with it.
+With `NODE_ENV=production` the server refuses to start until you set your own. Many
+hosts set `NODE_ENV` for you, but check that yours does.
+
 ### Who may call what (`apps/api/src/lib/access.ts`)
 
 The server is on the network, so every `/v1` route that touches somebody's data asks

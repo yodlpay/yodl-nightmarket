@@ -19,7 +19,13 @@ import { z } from 'zod';
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
-const envSchema = z.object({
+/**
+ * The signing secret from the worked example in Yodl's docs. It lets the README's fake
+ * delivery work with no setup, and anyone can read it, so anyone can sign with it.
+ */
+const EXAMPLE_SIGNING_SECRET = 'integration-example-secret';
+
+const envFields = z.object({
   PORT: z.coerce.number().int().positive().default(8787),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 
@@ -36,8 +42,8 @@ const envSchema = z.object({
     .transform((value) => value.toLowerCase())
     .default(zeroAddress),
 
-  /** HMAC key for `X-Yodl-Signature`. Defaults to the doc's worked-example secret. */
-  YODL_WEBHOOK_SIGNING_SECRET: z.string().min(1).default('integration-example-secret'),
+  /** HMAC key for `X-Yodl-Signature`. The default is refused in production, below. */
+  YODL_WEBHOOK_SIGNING_SECRET: z.string().min(1).default(EXAMPLE_SIGNING_SECRET),
 
   /**
    * Ed25519 private key for email attestation, base64-encoded PKCS#8 PEM.
@@ -127,6 +133,19 @@ const envSchema = z.object({
     .default('0')
     .transform((value) => value === '1' || value.toLowerCase() === 'true'),
 });
+
+/**
+ * Whether the secret was left unset or copied from `.env.example`, a production server
+ * holding it would accept a payment notification from anybody. So it doesn't start.
+ */
+const envSchema = envFields.refine(
+  (env) =>
+    env.NODE_ENV !== 'production' || env.YODL_WEBHOOK_SIGNING_SECRET !== EXAMPLE_SIGNING_SECRET,
+  {
+    path: ['YODL_WEBHOOK_SIGNING_SECRET'],
+    message: "still the public example from Yodl's docs. Set your own in production",
+  },
+);
 
 export type Env = z.infer<typeof envSchema>;
 

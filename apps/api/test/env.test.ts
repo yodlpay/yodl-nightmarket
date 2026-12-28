@@ -34,6 +34,27 @@ describe('.env.example', () => {
   });
 });
 
+describe('the example signing secret', () => {
+  const OWN_SECRET = 'a-secret-only-this-integration-has';
+
+  it.each([
+    ['left unset', {}],
+    ['copied from .env.example', shippedApiEnv()],
+  ])('stops a production server when it is %s', (_, source) => {
+    expect(() => loadEnv({ ...source, NODE_ENV: 'production' })).toThrow(
+      /YODL_WEBHOOK_SIGNING_SECRET: still the public example/,
+    );
+  });
+
+  it('is fine everywhere else, and production starts with a real one', () => {
+    expect(() => loadEnv({ NODE_ENV: 'development' })).not.toThrow();
+    expect(() => loadEnv({})).not.toThrow();
+    expect(
+      loadEnv({ NODE_ENV: 'production', YODL_WEBHOOK_SIGNING_SECRET: OWN_SECRET }),
+    ).toMatchObject({ YODL_WEBHOOK_SIGNING_SECRET: OWN_SECRET });
+  });
+});
+
 describe('optional keys', () => {
   it.each([
     'SUMSUB_APP_TOKEN',
