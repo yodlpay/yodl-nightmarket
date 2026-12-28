@@ -3,49 +3,45 @@
  *
  * https://docs.yodl.me/integrations/email-attestation
  *
- * ── Where the email comes from ────────────────────────────────────────────────
+ * ── What gets signed ──────────────────────────────────────────────────────────
  *
- * From the attester, and from nowhere else. This route authenticates the caller —
- * a Privy access token on the `Authorization` header — and then signs the email
- * *it* has on file for that user. It never signs an email the client sent it.
+ * The token says "this wallet belongs to this email", so both halves have to be
+ * true of the caller, and both come from their Privy user record:
  *
- * The body once carried a `claimedEmail` that got signed as-is, which was fine for
- * a demo and a privilege-escalation bug in anything real: any caller could assert
- * any email for any wallet, and the OTP step that exists to prevent exactly that
- * would be skipped. The seam that used to be marked "fill this in" is now filled
- * in by `lib/privy.ts`, and the shape of `resolveVerifiedEmail` below is what stops
- * it from silently regressing — there is no longer a parameter to leak the body
- * through, so a future implementation cannot accidentally trust one.
+ *  - **The email is never the client's to name.** The body once carried a
+ *    `claimedEmail` that got signed as-is, so any caller could assert any email for
+ *    any wallet and skip the OTP that exists to prevent exactly that.
+ *  - **The wallet has to be the caller's.** The body names one, because a user can
+ *    have several and Yodl is registering one of them. It is checked against the
+ *    wallets Privy has linked to this user. Without that check, a signed-in user
+ *    could have their own email attested for a wallet that isn't theirs.
  *
- * Two things this demo still does not do, and a production integration would:
- * check that the wallet in the body is one the authenticated user actually owns,
- * and rate-limit minting per session.
+ * One thing this demo still does not do, and a production integration would:
+ * rate-limit minting per session.
  *
- * Returning `null`/404 is a first-class outcome, not a failure — `fetchEmailAttestation`
+ * Returning 404 is a first-class outcome, not a failure — `fetchEmailAttestation`
  * treats it as "no attestation available" and the user verifies by OTP as usual.
  * Which is why every decline here is a quiet 404 rather than a 401 or a 500: an
- * unset signing key, unset Privy credentials, a missing or bad token, and a user
- * with no email linked all cost exactly one extra screen.
+ * unset signing key, unset Privy credentials, a missing or bad token, somebody
+ * else's wallet, and a user with no email linked all cost exactly one extra screen.
  */
 
-import { attestationRequestSchema } from '@nightmarket/shared';
+import { attestationRequestSchema, isSameAddress } from '@nightmarket/shared';
 import { Hono } from 'hono';
 import type { AttestationSigner } from '../lib/attestation';
-import type { ResolveVerifiedEmail } from '../lib/privy';
+import { type PrivySessions, PrivyUnavailableError, type PrivyUser } from '../lib/privy';
 
 export interface AttestationRouteOptions {
   signer: AttestationSigner | null;
   /**
-   * Resolve the verified email for an authenticated caller.
-   *
-   * Omitted → the route declines everything. There is deliberately no default:
-   * the only implementation that needs no configuration is one that trusts the
-   * client, and shipping that as a fallback is how the bug above got written.
+   * `null` → the route declines everything. There is deliberately no fallback: the
+   * only one that needs no configuration is trusting the client, and shipping that is
+   * how the first bug above got written.
    */
-  resolveVerifiedEmail?: ResolveVerifiedEmail;
+  sessions: PrivySessions | null;
 }
 
-export function attestationRoutes({ signer, resolveVerifiedEmail }: AttestationRouteOptions) {
+export function attestationRoutes({ signer, sessions }: AttestationRouteOptions) {
   const app = new Hono();
 
   app.post('/email', async (c) => {
@@ -54,7 +50,7 @@ export function attestationRoutes({ signer, resolveVerifiedEmail }: AttestationR
       return c.json({ error: 'Attestation not configured' }, 404);
     }
 
-    if (!resolveVerifiedEmail) {
+    if (!sessions) {
       console.log('[attest] declined: no caller authentication — PRIVY_APP_ID/SECRET are unset');
       return c.json({ error: 'Attestation not configured' }, 404);
     }
@@ -66,23 +62,49 @@ export function attestationRoutes({ signer, resolveVerifiedEmail }: AttestationR
     }
 
     const { walletAddress } = parsed.data;
-    const verifiedEmail = await resolveVerifiedEmail(walletAddress, c.req.header('Authorization'));
-    if (!verifiedEmail) {
-      // We have nothing verified to assert. The user takes the OTP path.
+    const user = await sessionUser(sessions, c.req.header('Authorization'));
+    if (!user) {
+      console.log(`[attest] declined: no signed-in user on the request for ${walletAddress}`);
+      return c.json({ error: 'No verified email for this wallet' }, 404);
+    }
+    if (!user.wallets.some((wallet) => isSameAddress(wallet, walletAddress))) {
+      console.log(`[attest] declined: ${walletAddress} is not a wallet of the signed-in user`);
+      return c.json({ error: 'No verified email for this wallet' }, 404);
+    }
+    if (!user.email) {
+      // Not a fault. SMS, passkey and OAuth sign-ins have no email to attest.
       console.log(`[attest] declined: no verified email for ${walletAddress}`);
       return c.json({ error: 'No verified email for this wallet' }, 404);
     }
 
-    const token = await signer.mint(walletAddress, verifiedEmail);
+    const token = await signer.mint(walletAddress, user.email);
     // Minting is not acceptance. Yodl can still fall back to the OTP — the
     // integration not being cleared for attestation, the email already belonging
     // to another Yodl account (`email_taken`), a spent `jti`, an expired window.
     // Its own logs name the reason; ours only prove we produced a token.
-    console.log(`[attest] minted for ${walletAddress} <${verifiedEmail}>`);
-    return c.json({ token, email: verifiedEmail });
+    console.log(`[attest] minted for ${walletAddress} <${user.email}>`);
+    return c.json({ token, email: user.email });
   });
 
   return app;
+}
+
+/**
+ * The caller's Privy user, or `null`. An outage at Privy is a decline here too: the
+ * user is in the middle of signing up, and the OTP still works.
+ */
+async function sessionUser(
+  sessions: PrivySessions,
+  authorization: string | undefined,
+): Promise<PrivyUser | null> {
+  try {
+    const userId = await sessions.userId(authorization);
+    return userId ? await sessions.user(userId) : null;
+  } catch (error) {
+    if (!(error instanceof PrivyUnavailableError)) throw error;
+    console.log(`[attest] ${error.message}`);
+    return null;
+  }
 }
 
 /** `GET /.well-known/jwks.json` — where Yodl fetches our public key. HTTPS in production. */

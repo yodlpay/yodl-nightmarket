@@ -3,9 +3,9 @@
  *
  * `EXPO_PUBLIC_*` is inlined into the bundle at build time, which is fine for all
  * four — a Privy app id and a Yodl integration address are public identifiers,
- * not credentials. The one secret in this system, the Yodl API secret, lives only
- * in `apps/api`. If you ever find yourself wanting it here, that's the signal to
- * add an endpoint to the API instead.
+ * not credentials. The real secrets live only in `apps/api`. If you ever find
+ * yourself wanting one of them here, that's the signal to add an endpoint to the
+ * API instead.
  *
  * Nothing here throws. An earlier version did, on the theory that failing loudly
  * beats failing mysteriously — but a module-level throw in an Expo app is a red

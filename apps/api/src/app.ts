@@ -10,8 +10,9 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
 import type { Env } from './env';
+import { createAccess } from './lib/access';
 import { AttestationSigner } from './lib/attestation';
-import { privySessionEmail } from './lib/privy';
+import { privySessions } from './lib/privy';
 import type { PaymentStore } from './lib/store';
 import { SumsubKycClient } from './lib/sumsub';
 import { attestationRoutes, jwksRoute } from './routes/attestation';
@@ -49,15 +50,15 @@ export function createApp({ env, store }: AppDeps) {
       : null;
 
   /**
-   * The other half of attestation, and the one that decides *whose* email gets
-   * signed. Same rule as the signer: unset credentials switch the capability off
-   * rather than stopping the boot. Both halves are required — a signer with no way
-   * to authenticate the caller would sign for anyone who asked.
+   * Who is calling. Same rule as the signer: unset credentials switch sign-in off
+   * rather than stopping the boot, and then the routes that need a user refuse
+   * everyone but the operator. See `lib/access.ts`.
    */
-  const resolveVerifiedEmail =
+  const sessions =
     env.PRIVY_APP_ID && env.PRIVY_APP_SECRET
-      ? privySessionEmail({ appId: env.PRIVY_APP_ID, appSecret: env.PRIVY_APP_SECRET })
-      : undefined;
+      ? privySessions({ appId: env.PRIVY_APP_ID, appSecret: env.PRIVY_APP_SECRET })
+      : null;
+  const access = createAccess({ sessions, operatorKey: env.NIGHTMARKET_OPERATOR_KEY });
 
   const app = new Hono();
 
@@ -65,10 +66,10 @@ export function createApp({ env, store }: AppDeps) {
 
   /**
    * Wide-open CORS, because in development the app is served from a rotating
-   * Metro origin and, on a device, from no web origin at all. Narrow this to your
-   * own origins before deploying: every route below is either public data or is
-   * guarded by a signature, but that is an argument for the current design, not
-   * for leaving the door open once there is a session cookie in play.
+   * Metro origin and, on a device, from no web origin at all. It gives nothing away:
+   * every credential here travels in a header the caller has to set, so another site
+   * has no session to borrow. That stops being true the day you add a session cookie,
+   * so narrow this to your own origins before then.
    */
   app.use('*', cors({ origin: '*', allowHeaders: ['Content-Type', 'Authorization'] }));
 
@@ -81,15 +82,15 @@ export function createApp({ env, store }: AppDeps) {
       capabilities: {
         webhooks: true,
         kyc: sumsub !== null,
-        emailAttestation: signer !== null && resolveVerifiedEmail !== undefined,
+        emailAttestation: signer !== null && sessions !== null,
       },
     }),
   );
 
   app.route('/webhooks', webhookRoutes(env, store));
-  app.route('/v1', paymentRoutes(store));
-  app.route('/v1/kyc', kycRoutes(sumsub));
-  app.route('/v1/attestations', attestationRoutes({ signer, resolveVerifiedEmail }));
+  app.route('/v1', paymentRoutes(store, access));
+  app.route('/v1/kyc', kycRoutes(sumsub, access));
+  app.route('/v1/attestations', attestationRoutes({ signer, sessions }));
   app.route('/.well-known', jwksRoute(signer));
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

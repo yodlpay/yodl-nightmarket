@@ -20,10 +20,13 @@ const EXTERNAL_USER_ID = `nightmarket-${WALLET}`;
 const APPLICANT_ID = 'sumsub-applicant-1';
 const APP_TOKEN = 'sbx:test-token';
 const SECRET = 'test-sumsub-secret';
+/** This file is about Sumsub, so it calls as the operator. Who may call: access.test.ts. */
+const OPERATOR_KEY = 'test-operator-key-of-at-least-32-chars';
 
 const env = loadEnv({
   NODE_ENV: 'test',
   NIGHTMARKET_DATA_FILE: ':memory:',
+  NIGHTMARKET_OPERATOR_KEY: OPERATOR_KEY,
   SUMSUB_APP_TOKEN: APP_TOKEN,
   SUMSUB_SECRET_KEY: SECRET,
   SUMSUB_LEVEL_NAME: 'id-and-liveness',
@@ -75,7 +78,11 @@ const approvedApplicant = {
 };
 
 function buildApp(appEnv = env) {
-  return createApp({ env: appEnv, store: new PaymentStore(':memory:') });
+  const app = createApp({ env: appEnv, store: new PaymentStore(':memory:') });
+  return {
+    request: (path: string, init: RequestInit = {}) =>
+      app.request(path, { ...init, headers: { Authorization: `Bearer ${OPERATOR_KEY}` } }),
+  };
 }
 
 beforeEach(fakeSumsub);

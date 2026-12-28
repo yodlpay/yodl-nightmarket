@@ -12,18 +12,22 @@
  * claim, and it means the backend needs a second, independent record of what our
  * own app did — otherwise there is nothing to reconcile against.
  *
- * That record is an **intent**. When `<YodlPayment>` fires `onTransactionSent`
- * (or, for a Solana payment, reports `submitted`), the app posts the hash it
- * just sent. When the webhook for that hash arrives,
- * the API joins the two on `chainId:txHash`:
+ * That record is an **intent**. When `<YodlPayment>` reports `submitted`, the app
+ * posts the hash it just sent. When the webhook for that hash arrives, the API joins
+ * the two on `chainId:txHash`:
  *
  *   intent + delivery  → `matched`   — our user, our payment, safe to show
- *   delivery alone     → `unmatched` — someone else claiming our address; noise
- *   intent alone       → `pending`   — sent, not yet indexed by Yodl
+ *   intent alone       → `pending`   — sent, no matching notification so far
+ *   delivery alone     → `unmatched` — somebody else claiming our address, or our own
+ *                                      payment under a hash we don't know
  *
- * The app's activity feed reads `matched` only. `unmatched` is kept and exposed
- * on a separate endpoint precisely so the demo can show that the two are
- * different things.
+ * The last two are not always temporary. A payment that crosses chains leaves one of
+ * each: the app reports the source hash and the notification carries the destination
+ * one. A payment delivered on Solana stays `pending`, because it carries no
+ * integration address and Yodl sends no notification for it.
+ *
+ * A wallet's feed is its `matched` and `pending` payments. `unmatched` is kept on a
+ * separate endpoint, because it is nobody's to show.
  */
 
 import { isBase58Address, isSolanaSignature } from '@yodlpay/tokenlists/chains';
@@ -151,11 +155,11 @@ export const createIntentSchema = z
   );
 export type CreateIntent = z.infer<typeof createIntentSchema>;
 
-/** Home-screen aggregates. Cheap to compute, and the numbers say what the join did. */
+/** The whole integration's aggregates, for its operator. They say what the join did. */
 export const statsSchema = z.object({
   /** Payments our app can prove it originated. */
   matched: z.number().int(),
-  /** Sent by us, not yet seen by Yodl. */
+  /** Sent by us, with no matching notification so far. */
   pending: z.number().int(),
   /** Deliveries claiming our integration address that we cannot match. */
   unmatched: z.number().int(),
@@ -189,6 +193,9 @@ export type ApiError = z.infer<typeof errorSchema>;
  * it would be documenting a channel that does not exist. An older client that
  * keeps sending one is unaffected: Zod strips unknown keys, so the value is
  * dropped at the door instead of 400ing the request.
+ *
+ * The wallet is a request and not evidence. The route signs for it only if Privy
+ * has it linked to the caller.
  */
 export const attestationRequestSchema = z.object({
   // EVM only: an attestation binds an email to the wallet Yodl signs in, and

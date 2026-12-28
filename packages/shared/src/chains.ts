@@ -54,8 +54,8 @@ const KNOWN_CHAINS: readonly Chain[] = [...SUPPORTED_CHAINS, optimism, polygon];
  * Solana mainnet's id, `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`.
  *
  * A CAIP-2 string rather than a number, because Solana has no EIP-155 id. It is
- * what Yodl writes as a Solana payment's `chainId`, in the webhook and in the
- * Payments API, so it is also what this app stores and routes by.
+ * how Yodl names the chain everywhere, so it is also what this app stores and
+ * routes by.
  */
 export const SOLANA_CHAIN_ID = SOLANA_CHAIN.id;
 

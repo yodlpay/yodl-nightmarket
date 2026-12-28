@@ -15,7 +15,8 @@
  * Joining them on `chainId:txHash` is the reconciliation the Yodl docs ask for.
  * A record that has both is `matched` and is safe to show a user. A delivery with
  * no intent is `unmatched` — kept, never shown as the user's own, because that is
- * exactly what somebody else claiming our integration address looks like.
+ * exactly what somebody else claiming our integration address looks like. It is also
+ * what our own cross-chain payment looks like; `applyDelivery` says why.
  *
  * Persistence is a JSON file. This is a demo: the interface below is the part that
  * would survive a move to Postgres, and none of it assumes the store is in memory.

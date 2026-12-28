@@ -20,12 +20,15 @@ const SECRET = 'test-signing-secret';
 const INTEGRATION = '0x5f2f6f387f49f7cfe0f6f302ff7f6ba6748b6ff1';
 const WALLET = '0x000000000000000000000000000000000000c0de';
 const TX = `0x${'11'.repeat(32)}`;
+/** This file is about the join, so it calls as the operator. Who may call: access.test.ts. */
+const OPERATOR_KEY = 'test-operator-key-of-at-least-32-chars';
 
 const env = loadEnv({
   NODE_ENV: 'test',
   YODL_INTEGRATION_ADDRESS: INTEGRATION,
   YODL_WEBHOOK_SIGNING_SECRET: SECRET,
   NIGHTMARKET_DATA_FILE: ':memory:',
+  NIGHTMARKET_OPERATOR_KEY: OPERATOR_KEY,
 });
 
 let store: PaymentStore;
@@ -67,6 +70,14 @@ function delivery(overrides: Partial<PaymentNotification> = {}) {
 
 const post = (path: string, init: RequestInit) => app.request(path, { method: 'POST', ...init });
 
+const AS_OPERATOR = { Authorization: `Bearer ${OPERATOR_KEY}` };
+const get = (path: string) => app.request(path, { headers: AS_OPERATOR });
+const postIntent = (body: unknown) =>
+  post('/v1/intents', {
+    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', ...AS_OPERATOR },
+  });
+
 const sendDelivery = (overrides?: Partial<PaymentNotification>) => {
   const { body, headers } = delivery(overrides);
   return post('/webhooks/yodl', { body, headers });
@@ -80,11 +91,7 @@ const sendDelivery = (overrides?: Partial<PaymentNotification>) => {
 const readPage = async (response: Response) => paymentPageSchema.parse(await response.json());
 const readStats = async (response: Response) => statsSchema.parse(await response.json());
 
-const sendIntent = (txHash = TX) =>
-  post('/v1/intents', {
-    body: JSON.stringify({ chainId: '8453', txHash, wallet: WALLET }),
-    headers: { 'Content-Type': 'application/json' },
-  });
+const sendIntent = (txHash = TX) => postIntent({ chainId: '8453', txHash, wallet: WALLET });
 
 describe('webhook gates', () => {
   it('rejects an unsigned delivery', async () => {
@@ -159,11 +166,11 @@ describe('attribution', () => {
     await sendDelivery({ state: 'success' });
     await sendDelivery({ txHash: `0x${'22'.repeat(32)}`, version: 1, state: 'success' });
 
-    const feed = await readPage(await app.request(`/v1/wallets/${WALLET}/payments`));
+    const feed = await readPage(await get(`/v1/wallets/${WALLET}/payments`));
     expect(feed.payments).toHaveLength(1);
     expect(feed.payments[0]?.txHash).toBe(TX);
 
-    const unmatched = await readPage(await app.request('/v1/payments/unmatched'));
+    const unmatched = await readPage(await get('/v1/payments/unmatched'));
     expect(unmatched.payments).toHaveLength(1);
   });
 
@@ -176,7 +183,7 @@ describe('attribution', () => {
     // they resolve to the same feed was a property of two matching `toLowerCase`
     // calls in different files and nothing said so — this is the test that says
     // so, and the reason the filter now asks viem instead.
-    const feed = await readPage(await app.request(`/v1/wallets/${getAddress(WALLET)}/payments`));
+    const feed = await readPage(await get(`/v1/wallets/${getAddress(WALLET)}/payments`));
     expect(feed.payments).toHaveLength(1);
     expect(feed.payments[0]?.txHash).toBe(TX);
   });
@@ -190,9 +197,10 @@ describe('attribution', () => {
   });
 
   it('rejects an intent whose hash is not a transaction hash', async () => {
-    const response = await post('/v1/intents', {
-      body: JSON.stringify({ chainId: '8453', txHash: '0xdeadbeef', wallet: WALLET }),
-      headers: { 'Content-Type': 'application/json' },
+    const response = await postIntent({
+      chainId: '8453',
+      txHash: '0xdeadbeef',
+      wallet: WALLET,
     });
     expect(response.status).toBe(400);
   });
@@ -206,7 +214,7 @@ describe('stats', () => {
     // Same amount, no intent — must not be counted as our revenue.
     await sendDelivery({ txHash: `0x${'33'.repeat(32)}`, state: 'success' });
 
-    const stats = await readStats(await app.request('/v1/stats'));
+    const stats = await readStats(await get('/v1/stats'));
     expect(stats.matched).toBe(1);
     expect(stats.unmatched).toBe(1);
     expect(stats.settled.USD).toBe('1.72');
@@ -239,10 +247,7 @@ describe('source/destination identity', () => {
 
   it('cannot attribute a bridged payment, and files it unmatched', async () => {
     // What the app knows: the hash it broadcast, on the source chain.
-    await post('/v1/intents', {
-      body: JSON.stringify({ chainId: '42161', txHash: SOURCE_TX, wallet: WALLET }),
-      headers: { 'Content-Type': 'application/json' },
-    });
+    await postIntent({ chainId: '42161', txHash: SOURCE_TX, wallet: WALLET });
     // What Yodl sends: the destination pair, with no way back to the source.
     await sendDelivery({ txHash: DEST_TX, state: 'success' });
 
@@ -255,10 +260,14 @@ describe('source/destination identity', () => {
 });
 
 /**
- * A Solana payment, which differs from an EVM one in its identifiers only: the
- * chain id is CAIP-2, the hash is a base58 signature and the wallet may be a
- * base58 address. Base58 is case-sensitive, so the failure these guard against
- * is a store that lowercases it into a different value and never matches again.
+ * Solana identifiers: the chain id is CAIP-2, the hash is a base58 signature and the
+ * wallet may be a base58 address. Base58 is case-sensitive, so the failure these
+ * guard against is a store that lowercases one into a different value and never finds
+ * it again.
+ *
+ * The deliveries here are how a test asks the store that, not something to expect. A
+ * payment delivered on Solana carries no integration address, so Yodl sends no
+ * notification for it and it stays `pending`.
  */
 describe('Solana', () => {
   const SIGNATURE =
@@ -266,10 +275,7 @@ describe('Solana', () => {
   const PAYER = 'VFK2c8MFRLomFqJyGewoidHUYKGLkYrhpBPC9Nh1Yky';
 
   const sendSolanaIntent = (txHash = SIGNATURE) =>
-    post('/v1/intents', {
-      body: JSON.stringify({ chainId: SOLANA_CHAIN_ID, txHash, wallet: PAYER }),
-      headers: { 'Content-Type': 'application/json' },
-    });
+    postIntent({ chainId: SOLANA_CHAIN_ID, txHash, wallet: PAYER });
 
   it('matches a delivery to the intent, and keeps the signature verbatim', async () => {
     expect((await sendSolanaIntent()).status).toBe(201);
@@ -286,10 +292,10 @@ describe('Solana', () => {
     await sendSolanaIntent();
     await sendDelivery({ chainId: SOLANA_CHAIN_ID, txHash: SIGNATURE, state: 'success' });
 
-    const feed = await readPage(await app.request(`/v1/wallets/${PAYER}/payments`));
+    const feed = await readPage(await get(`/v1/wallets/${PAYER}/payments`));
     expect(feed.payments.map((payment) => payment.txHash)).toEqual([SIGNATURE]);
 
-    const one = await app.request(`/v1/payments/${SOLANA_CHAIN_ID}/${SIGNATURE}`);
+    const one = await get(`/v1/payments/${SOLANA_CHAIN_ID}/${SIGNATURE}`);
     expect(one.status).toBe(200);
   });
 
@@ -348,7 +354,7 @@ describe('wallet feed pagination', () => {
 
     do {
       const query: string = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-      const page = await readPage(await app.request(`/v1/wallets/${WALLET}/payments${query}`));
+      const page = await readPage(await get(`/v1/wallets/${WALLET}/payments${query}`));
 
       expect(page.payments.length).toBeLessThanOrEqual(PAGE);
       seen.push(...page.payments.map((payment) => payment.txHash));
@@ -363,12 +369,12 @@ describe('wallet feed pagination', () => {
   });
 
   it('reports no cursor on the last page', async () => {
-    const first = await readPage(await app.request(`/v1/wallets/${WALLET}/payments`));
+    const first = await readPage(await get(`/v1/wallets/${WALLET}/payments`));
     expect(first.payments).toHaveLength(PAGE);
     expect(first.nextCursor).not.toBeNull();
 
     const last = await readPage(
-      await app.request(`/v1/wallets/${WALLET}/payments?cursor=${first.nextCursor}&limit=100`),
+      await get(`/v1/wallets/${WALLET}/payments?cursor=${first.nextCursor}&limit=100`),
     );
     expect(last.payments).toHaveLength(TOTAL - PAGE);
     expect(last.nextCursor).toBeNull();

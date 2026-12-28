@@ -2,6 +2,7 @@
   "name": "@nightmarket/mobile",
   "version": "0.1.0",
   "private": true,
+  "license": "BUSL-1.1",
   "main": "index.js",
   "scripts": {
     "start": "expo start --dev-client",
@@ -62,6 +63,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
+    "test-renderer": "~1.2.0",
     "typescript": "~6.0.3",
     "vitest": "^4.1.10"
   }

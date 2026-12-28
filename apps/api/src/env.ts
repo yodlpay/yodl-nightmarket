@@ -1,23 +1,31 @@
 /**
  * Environment, read once and validated once.
  *
- * The two Yodl secrets are deliberately separate fields with separate names.
- * They are not interchangeable and mixing them up produces a confusing failure:
- *
- *  - `YODL_WEBHOOK_SIGNING_SECRET` is an HMAC key. It is never transmitted —
- *    nothing in a delivery contains it — and it only ever proves that a webhook
- *    came from Yodl.
- *  - `YODL_API_SECRET` is an HTTP Basic password that travels on every request to
- *    api.yodl.me. Anything holding it can read every payment made through the
- *    integration, so it stays server-side.
- *
  * https://docs.yodl.me/integrations/overview
  */
 
 import { isAddress, zeroAddress } from 'viem';
 import { z } from 'zod';
 
-const envSchema = z.object({
+/**
+ * A key that switches a capability on when it has a value.
+ *
+ * `.env.example` ships these as `KEY=`, which reaches `process.env` as an empty
+ * string and not as a missing key. Both mean "not configured", so both read as
+ * `undefined`. Only the keys wrapped in this get that treatment: an empty
+ * `YODL_WEBHOOK_SIGNING_SECRET` is a mistake, and falling back to its default
+ * would hide it.
+ */
+const optional = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+
+/**
+ * The signing secret from the worked example in Yodl's docs. It lets the README's fake
+ * delivery work with no setup, and anyone can read it, so anyone can sign with it.
+ */
+const EXAMPLE_SIGNING_SECRET = 'integration-example-secret';
+
+const envFields = z.object({
   PORT: z.coerce.number().int().positive().default(8787),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 
@@ -34,12 +42,8 @@ const envSchema = z.object({
     .transform((value) => value.toLowerCase())
     .default(zeroAddress),
 
-  /** HMAC key for `X-Yodl-Signature`. Defaults to the doc's worked-example secret. */
-  YODL_WEBHOOK_SIGNING_SECRET: z.string().min(1).default('integration-example-secret'),
-
-  /** HTTP Basic password for api.yodl.me. Absent → the proxy route returns 501. */
-  YODL_API_SECRET: z.string().optional(),
-  YODL_API_BASE_URL: z.string().url().default('https://api.yodl.me'),
+  /** HMAC key for `X-Yodl-Signature`. The default is refused in production, below. */
+  YODL_WEBHOOK_SIGNING_SECRET: z.string().min(1).default(EXAMPLE_SIGNING_SECRET),
 
   /**
    * Ed25519 private key for email attestation, base64-encoded PKCS#8 PEM.
@@ -73,18 +77,17 @@ const envSchema = z.object({
    * Sumsub sandbox credentials for the Reusable-KYC donor role: Nightmarket's
    * users KYC against *our* Sumsub tenant, and `/v1/kyc/:wallet/share-token`
    * mints the token that lets Yodl's tenant copy that verification instead of
-   * re-verifying. Absent → the /v1/kyc routes answer 501.
+   * re-verifying. Either one absent → the /v1/kyc routes answer 501.
    *
    * Sandbox tokens only (`sbx:`), enforced. Two things here belong nowhere near
    * a production tenant: the simulate route fabricates approvals, and a demo
    * backend has no business holding keys that can mint share tokens for real
    * identities.
    */
-  SUMSUB_APP_TOKEN: z
-    .string()
-    .startsWith('sbx:', 'SUMSUB_APP_TOKEN must be a sandbox token (sbx:...)')
-    .optional(),
-  SUMSUB_SECRET_KEY: z.string().min(1).optional(),
+  SUMSUB_APP_TOKEN: optional(
+    z.string().startsWith('sbx:', 'SUMSUB_APP_TOKEN must be a sandbox token (sbx:...)'),
+  ),
+  SUMSUB_SECRET_KEY: optional(z.string()),
   /** The donor verification level applicants are created against. */
   SUMSUB_LEVEL_NAME: z.string().default('id-and-liveness'),
   SUMSUB_API_BASE_URL: z.string().url().default('https://api.sumsub.com'),
@@ -92,7 +95,7 @@ const envSchema = z.object({
   SUMSUB_SHARE_FOR_CLIENT_ID: z.string().default('yodlpay.com'),
 
   /**
-   * Privy, server side — who the attestation route believes the caller is.
+   * Privy, server side — who the API believes the caller is.
    *
    * The app id is the same public identifier the app ships as
    * `EXPO_PUBLIC_PRIVY_APP_ID`; it is the `aud` of every access token Privy
@@ -101,13 +104,25 @@ const envSchema = z.object({
    * HTTP Basic against api.privy.io and it can read every user in the app, so it
    * lives only in this process and never in the bundle.
    *
-   * Both absent → the attestation route declines every request with a 404,
-   * because there is then no way to know whose email we would be signing. That
-   * is the same quiet decline an unset signing key produces, and it costs the
-   * user one OTP screen rather than breaking signup.
+   * Either one absent → nobody can sign in here. The server still starts, and the
+   * routes that belong to a user answer 501 instead of serving everyone. The
+   * attestation route declines with a 404, which costs the user one OTP screen
+   * rather than breaking signup.
    */
-  PRIVY_APP_ID: z.string().optional(),
-  PRIVY_APP_SECRET: z.string().optional(),
+  PRIVY_APP_ID: optional(z.string()),
+  PRIVY_APP_SECRET: optional(z.string()),
+
+  /**
+   * The key for whoever runs this backend, sent as `Authorization: Bearer …`.
+   *
+   * It opens the integration-wide reads (`/v1/stats`, `/v1/payments`) that no app
+   * user should see, and it may act for any wallet, which is how the README's
+   * `curl` walkthrough works without a signed-in user. `setup:env` generates one.
+   * It must never reach the app. Absent → no request is treated as the operator's.
+   */
+  NIGHTMARKET_OPERATOR_KEY: optional(
+    z.string().min(32, 'NIGHTMARKET_OPERATOR_KEY must be at least 32 characters'),
+  ),
 
   /** Where the payment store is persisted. Set to `:memory:` to disable. */
   NIGHTMARKET_DATA_FILE: z.string().default('.data/store.json'),
@@ -118,6 +133,19 @@ const envSchema = z.object({
     .default('0')
     .transform((value) => value === '1' || value.toLowerCase() === 'true'),
 });
+
+/**
+ * Whether the secret was left unset or copied from `.env.example`, a production server
+ * holding it would accept a payment notification from anybody. So it doesn't start.
+ */
+const envSchema = envFields.refine(
+  (env) =>
+    env.NODE_ENV !== 'production' || env.YODL_WEBHOOK_SIGNING_SECRET !== EXAMPLE_SIGNING_SECRET,
+  {
+    path: ['YODL_WEBHOOK_SIGNING_SECRET'],
+    message: "still the public example from Yodl's docs. Set your own in production",
+  },
+);
 
 export type Env = z.infer<typeof envSchema>;
 

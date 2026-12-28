@@ -23,9 +23,9 @@
  *     is appended to your `.env`, with its comment, rather than silently missing
  *     until something fails at boot. This is the property that makes a single
  *     example worth having.
- *  3. **Fill everything that can be derived.** The attestation keypair and the
- *     LAN address are both things a machine can work out; making a human paste
- *     them is how a demo acquires a "step 4 that never works".
+ *  3. **Fill everything that can be derived.** The attestation keypair, the
+ *     operator key and the LAN address are all things a machine can work out;
+ *     making a human paste them is how a demo acquires a "step 4 that never works".
  *  4. **Say plainly what's left.** The Privy client id and app secret cannot be
  *     derived from anything on this machine.
  *
@@ -33,11 +33,11 @@
  * id — and both are propagated rather than asked for twice. If the addresses
  * disagree, every webhook is rejected as addressed elsewhere and no payment
  * reaches the feed; if the Privy app ids disagree, every access token the app
- * sends fails the API's audience check and signup quietly loses the OTP skip.
+ * sends fails the API's audience check and the API treats every user as signed out.
  * Both are genuinely miserable things to debug.
  */
 
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
@@ -278,7 +278,16 @@ if (isUnset(api, 'YODL_ATTESTATION_PRIVATE_KEY')) {
   note('keypair  already set, left alone');
 }
 
-// 3. The Privy app id — one value, two files, exactly like the address above.
+// 3. The operator key. Random rather than a documented default: it opens every
+//    wallet's payments, so a value anyone could read in this repo would be no key.
+if (isUnset(api, 'NIGHTMARKET_OPERATOR_KEY')) {
+  apiText = put(apiText, { NIGHTMARKET_OPERATOR_KEY: randomBytes(32).toString('base64url') });
+  note('operator key generated, for curl — see "Exercising the backend" in the README');
+} else {
+  note('operator key already set, left alone');
+}
+
+// 4. The Privy app id — one value, two files, exactly like the address above.
 //    The API needs it to check the `aud` of the access tokens the app sends and to
 //    find the right JWKS; the app needs it to log anyone in. Only the app can be
 //    asked for it, so whichever side has it wins and the other is filled from it.
@@ -294,7 +303,7 @@ if (privyAppId) {
   note(`privy    app id ${privyAppId}, propagated to both`);
 }
 
-// 4. Where the phone reaches the API.
+// 5. Where the phone reaches the API.
 if (isUnset(mobile, 'EXPO_PUBLIC_API_URL')) {
   const lan = lanAddress();
   const port = api.get('PORT') || '8787';
@@ -314,7 +323,7 @@ if (isUnset(mobile, 'EXPO_PUBLIC_API_URL')) {
 await writeFile(apiFile.path, apiText);
 await writeFile(mobileFile.path, mobileText);
 
-// 5. What's left. Re-read, so the report reflects what is actually on disk.
+// 6. What's left. Re-read, so the report reflects what is actually on disk.
 api = parse(await readFile(apiFile.path, 'utf8'));
 mobile = parse(await readFile(mobileFile.path, 'utf8'));
 
@@ -328,20 +337,15 @@ if (isUnset(mobile, 'EXPO_PUBLIC_PRIVY_APP_ID') || isUnset(mobile, 'EXPO_PUBLIC_
 }
 
 if (isUnset(api, 'PRIVY_APP_SECRET')) {
-  note('optional PRIVY_APP_SECRET unset — email attestation declines, so signup uses the OTP');
   todo.push(
-    "PRIVY_APP_SECRET in apps/api/.env — needed to skip Yodl's OTP.\n" +
-      '    It is how the API reads the email Privy already verified for the caller.\n' +
-      '    Without it the attestation route cannot tell one caller from another, so\n' +
-      '    it declines every request and signup falls back to the emailed code.\n' +
+    'PRIVY_APP_SECRET in apps/api/.env — needed for the app to read its payments.\n' +
+      '    It is how the API knows which wallets and which email belong to the caller.\n' +
+      '    Without it the API still starts, but it cannot tell one caller from another:\n' +
+      '    the activity feed gets a 501, and signup falls back to the emailed code.\n' +
       '    Server-side only — it can read every user in your app, so it must never\n' +
       '    be given an EXPO_PUBLIC_ twin.\n' +
       '    https://dashboard.privy.io  →  your app  →  App settings  →  Basics',
   );
-}
-
-if (isUnset(api, 'YODL_API_SECRET')) {
-  note('optional YODL_API_SECRET unset — /v1/yodl/payments returns 501, everything else works');
 }
 
 console.log('\n  nightmarket · environment');

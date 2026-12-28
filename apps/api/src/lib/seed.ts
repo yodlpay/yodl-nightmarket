@@ -27,7 +27,7 @@ interface Stall {
   chainId: string;
   state: NightmarketPayment['state'];
   minutesAgo: number;
-  /** `false` produces a delivery with no matching intent — someone else's payment. */
+  /** `false` produces a delivery with no matching intent, as someone else's payment would. */
   ours: boolean;
 }
 

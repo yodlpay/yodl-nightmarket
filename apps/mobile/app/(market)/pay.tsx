@@ -1,19 +1,21 @@
 /**
  * The payment screen. Yodl owns it up to the point a transaction exists.
  *
- * `onTransactionSent` is the handover: we seed the record, leave for our own
- * status screen, and post the intent behind us. That screen polls the backend
- * record until the payment settles. So the hosted UI covers choosing and signing,
- * and everything after it — waiting, settling, the receipt — is ours.
+ * `onPaymentDetails` reporting `submitted` is the handover: we seed the record,
+ * leave for our own status screen, and post the intent behind us. That screen polls
+ * the backend record until the payment settles. So the hosted UI covers choosing and
+ * signing, and everything after it — waiting, settling, the receipt — is ours.
  *
- * A Solana payment hands over from `onPaymentDetails` instead. The hosted page
- * sends a Solana transaction itself, so `onTransactionSent` never fires for one;
- * its `submitted` status is the first moment there is a signature to follow.
+ * `onTransactionSent` looks like the same moment and isn't. It fires for every
+ * transaction the EVM wallet sends, so with a wallet that sends the token approval
+ * and the payment separately, the first hash is the approval. Leaving then closes the
+ * hosted UI before it has asked for the payment. It also never fires for a Solana
+ * payment, which the hosted page sends itself. `submitted` covers every wallet.
  *
  * The record is what we render, not the SDK's bridged status. It is the same data
- * either way, but the backend's copy is signed (or pulled from Yodl's API), it
- * survives the app being backgrounded mid-payment, and it is still there when the
- * user opens the payment again a day later.
+ * either way, but the backend's copy came in a signed notification, it survives the
+ * app being backgrounded mid-payment, and it is still there when the user opens the
+ * payment again a day later.
  *
  * The three props that shape the hosted surface — the submit policy, the ground
  * colour and the loader — are one decision: this screen owns both of the
@@ -30,6 +32,7 @@
 
 import { isSolanaSignature, SOLANA_CHAIN_ID } from '@nightmarket/shared';
 import { brand } from '@nightmarket/theme';
+import { usePrivy } from '@privy-io/expo';
 import {
   isPaymentQr,
   waitForPaymentQrSupport,
@@ -37,7 +40,7 @@ import {
   type YodlPaymentDetails,
 } from '@yodlpay/react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { api } from '~/api/client';
 import { invalidateWalletData, seedPendingPayment } from '~/api/hooks';
@@ -113,6 +116,8 @@ function PaymentSurface({
   onFatal: (error: Error) => void;
 }) {
   const fetchEmailAttestation = useEmailAttestation('pay');
+  const { getAccessToken } = usePrivy();
+  const handedOver = useRef(false);
 
   /**
    * `wallet` is the EVM address for a Solana payment too. It is what the feed is
@@ -132,38 +137,40 @@ function PaymentSurface({
       // Fire and forget: neither the promise nor the query client belongs to this
       // screen, so both outlive the navigation above. `api.recordIntent`
       // documents what a lost intent costs.
-      void api
-        .recordIntent({ chainId, txHash, wallet: address })
+      void getAccessToken()
+        .then((token) => api.recordIntent({ chainId, txHash, wallet: address }, token))
         // A payment now exists that the feed has never heard of. This is one of
         // the two moments the app knows the server changed, and saying so here is
         // what replaced refetching every screen whenever it came back into view.
         .then(invalidateWalletData)
         .catch((cause) => warn('pay', 'intent not recorded', cause));
     },
-    [address],
+    [address, getAccessToken],
   );
 
   const handlePaymentDetails = useCallback(
     (details: YodlPaymentDetails) => {
       debug('pay', `payment status → ${details.status}`);
-      // Told apart by the hash, which is a base58 signature on Solana and `0x`
-      // hex everywhere else. An EVM payment reports `submitted` too, after
-      // `onTransactionSent` has already handed it over.
-      const { hash } = details.transaction;
-      if (details.status === 'submitted' && isSolanaSignature(hash)) {
-        handOver(SOLANA_CHAIN_ID, hash);
-      }
+      // A status can arrive more than once, and leaving can't.
+      if (details.status !== 'submitted' || handedOver.current) return;
+      handedOver.current = true;
+
+      // The chain the hash was sent on comes with it. The wallet may have switched
+      // chains for this payment, so the one it is on now is only the fallback, for a
+      // field the SDK's types leave optional. A base58 hash is always Solana.
+      const { hash, chainId: sentOn = chainId } = details.transaction;
+      handOver(isSolanaSignature(hash) ? SOLANA_CHAIN_ID : String(sentOn), hash);
     },
-    [handOver],
+    [chainId, handOver],
   );
 
   return (
     <View style={styles.fill}>
       <YodlPayment
         qrData={qr}
-        // A hosted build that predates this policy drops the unknown param and
-        // navigates as it always has: a duplicated transition, not a broken
-        // payment.
+        // What makes the hosted UI report `submitted` instead of moving to its own
+        // status screen. The two go together: without the handover below, the user is
+        // left on a busy payment screen with no way forward.
         navigateOnSubmit="never"
         style={styles.fill}
         // Ink in both schemes, matching the shell the hosted surface paints.
@@ -176,7 +183,8 @@ function PaymentSurface({
         // is a merchant waiting. Supplying the fetcher on this surface is what
         // makes that registration able to take the fast path at all.
         fetchEmailAttestation={fetchEmailAttestation}
-        onTransactionSent={(txHash) => handOver(String(chainId), txHash)}
+        // A log line and nothing else — see the header.
+        onTransactionSent={(txHash) => debug('pay', `wallet sent ${txHash}`)}
         // Past the handover, log only: anything after `submitted` arrives on a
         // surface the user has left, and the record, not a bridged status
         // string, is what we render.

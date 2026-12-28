@@ -2,6 +2,7 @@
   "name": "@nightmarket/theme",
   "version": "0.1.0",
   "private": true,
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "Nightmarket design tokens — one palette for the app chrome and the hosted Yodl UI",
   "main": "./src/index.ts",

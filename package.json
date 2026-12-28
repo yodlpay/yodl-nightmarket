@@ -1,6 +1,7 @@
 {
   "name": "yodl-nightmarket",
   "private": true,
+  "license": "BUSL-1.1",
   "version": "0.1.0",
   "description": "Nightmarket — a Yodl SDK demo: Expo wallet app + Hono integration backend in one pnpm monorepo",
   "engines": {

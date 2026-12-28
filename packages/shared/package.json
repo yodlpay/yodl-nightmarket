@@ -2,6 +2,7 @@
   "name": "@nightmarket/shared",
   "version": "0.1.0",
   "private": true,
+  "license": "BUSL-1.1",
   "type": "module",
   "description": "The contract between the Expo app and the Hono API — Yodl payload schemas, response shapes, formatters",
   "main": "./src/index.ts",

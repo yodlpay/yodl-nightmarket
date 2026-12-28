@@ -65,21 +65,31 @@ So a signed webhook is authentic — the HMAC proves Yodl sent it — and still 
 proof of your sale. Reconciling it requires a second, independent record of what
 your own app actually did.
 
-Nightmarket keeps one. The moment `<YodlPayment>` fires `onTransactionSent`, the
-app posts the hash to its own backend as an **intent**. (A Solana payment never
-fires it, because the hosted page sends that transaction itself; the app takes
-the signature from `onPaymentDetails` when it reports `submitted` instead.) When
-the webhook for that hash arrives, the API joins the two on `chainId:txHash`:
+Nightmarket keeps one. The moment `<YodlPayment onPaymentDetails>` reports
+`submitted`, the app posts the hash to its own backend as an **intent**. (Not
+`onTransactionSent`: with some wallets the first hash it gives you is a token
+approval, and it never fires for a Solana payment.) When the webhook for that hash
+arrives, the API joins the two on `chainId:txHash`:
 
 ```
 intent + delivery  →  matched      your user, your payment — safe to show
-intent alone       →  pending      sent, not yet indexed by Yodl
-delivery alone     →  unmatched    someone else naming your integration — noise
+intent alone       →  pending      sent, no matching notification so far
+delivery alone     →  unmatched    named your integration, no intent has that hash
 ```
 
-The app's activity feed reads `matched` only. `unmatched` is kept, counted, and
-shown on the home screen, because a number that only appears once something has
-gone wrong teaches nobody what it means.
+An `unmatched` delivery can be someone else naming your integration. It can also be
+yours, because two kinds of payment from your own app never reach `matched`:
+
+- **A payment that crossed chains.** The app reports the hash it sent, on the source
+  chain, and the notification carries the destination one. The backend ends up with
+  a `pending` record and an `unmatched` one for the same payment. To join them in
+  your own backend, compare your hash with `source.txHash` from the [Payments
+  API](https://docs.yodl.me/integrations/payments-api).
+- **A payment delivered on Solana.** It carries no integration address, so Yodl
+  sends no notification for it. It stays `pending`.
+
+A wallet's activity feed shows its `matched` and `pending` payments. `unmatched` is
+kept and counted in `/v1/stats`, and never shown to a user.
 
 ---
 
@@ -119,14 +129,16 @@ There is **one** `.env.example`, at the repo root, split into per-app sections b
 out:
 
 - an **Ed25519 attestation keypair**, base64-encoded onto one line
+- an **operator key**, which lets you call the API with `curl` without being a user
+  of the app
 - your **LAN address** in `EXPO_PUBLIC_API_URL`, since `localhost` on a phone is
   the phone
 - the **integration address**, propagated to both files — if those two disagree,
   every webhook is rejected as addressed elsewhere and no payment ever reaches the
   feed
-- the **Privy app id**, propagated the same way once you have supplied it — if
-  those two disagree, every access token the app sends fails the API's audience
-  check and signup silently loses the OTP skip
+- the **Privy app id**, propagated the same way once you have supplied it, so run the
+  script again after you fill it in — if those two disagree, every access token the
+  app sends fails the API's audience check and every user looks signed out
 
 Re-running is safe and useful: it never overwrites a value you typed, and it
 **adopts keys added to the example since you set up** — appending them with their
@@ -140,9 +152,10 @@ It then prints what's left, which is:
 | | |
 | --- | --- |
 | `EXPO_PUBLIC_PRIVY_APP_ID`, `EXPO_PUBLIC_PRIVY_CLIENT_ID` | [dashboard.privy.io](https://dashboard.privy.io) → your app → **Clients**. You need both — the client is what authorises a non-web platform |
-| `PRIVY_APP_SECRET` | [dashboard.privy.io](https://dashboard.privy.io) → your app → **App settings** → Basics. Server-side only. Without it the attestation route declines everything and signup falls back to the emailed code |
+| `PRIVY_APP_SECRET` | [dashboard.privy.io](https://dashboard.privy.io) → your app → **App settings** → Basics. Server-side only. The API starts without it, but it can't tell one user from another: the app's activity feed gets a 501, and signup falls back to the emailed code |
 | `YODL_INTEGRATION_ADDRESS` | defaults to the sample address from Yodl's docs so the local webhook replay works; replace it in **both** files with yours |
-| `YODL_API_SECRET` | optional — without it `/v1/yodl/payments` returns 501 and everything else works |
+
+The backend needs none of these to start.
 
 > `pnpm setup` (no `:env`) is a **built-in pnpm command** that edits your shell
 > profile. Use `pnpm run setup:env`.
@@ -181,23 +194,31 @@ address `setup:env` wrote, and the host firewall has to allow the port.
 
 Yodl signs the real deliveries. `send-webhook.ts` signs a fake one with the same
 secret, so the whole path — signature, version gate, reconciliation — can be run
-without a tunnel:
+without a tunnel. With the API running in another terminal:
 
 ```bash
 cd apps/api
 
-# A delivery nobody claimed → lands as `unmatched`
-pnpm exec tsx scripts/send-webhook.ts
+TX=0xabababababababababababababababababababababababababababababababab
+WALLET=0x000000000000000000000000000000000000c0de
+KEY=$(grep '^NIGHTMARKET_OPERATOR_KEY=' .env | cut -d= -f2)
 
-# Claim it, as the app would on onTransactionSent → upgrades to `matched`
-curl -X POST localhost:8787/v1/intents -H 'content-type: application/json' \
-  -d '{"chainId":"8453","txHash":"0xabab…","wallet":"0x…c0de"}'
+# A delivery nobody claimed → lands as `unmatched`
+pnpm exec tsx scripts/send-webhook.ts $TX
+
+# Claim it, as the app would on `submitted` → upgrades to `matched`
+curl -X POST localhost:8787/v1/intents \
+  -H "authorization: Bearer $KEY" -H 'content-type: application/json' \
+  -d '{"chainId":"8453","txHash":"'$TX'","wallet":"'$WALLET'"}'
 
 # Replay the same version → dropped, and still answered 200
-pnpm exec tsx scripts/send-webhook.ts 0xabab… success 1
+pnpm exec tsx scripts/send-webhook.ts $TX success 1
 
-curl -s localhost:8787/v1/stats
+curl -s localhost:8787/v1/stats -H "authorization: Bearer $KEY"
 ```
+
+The app sends its user's Privy access token where `curl` sends the operator key.
+To run this a second time, change a digit of `TX`: the API remembers the first one.
 
 Answering `200` to a replay is deliberate: Yodl records any non-2xx as a delivery
 failure, and a duplicate is not a failure — we already knew.
@@ -229,9 +250,36 @@ docs](https://docs.yodl.me/integrations/notifications#worked-example) rather tha
 against itself — a round-trip test would pass just as happily with the wrong
 signed-string construction on both ends.
 
-```bash
-pnpm test     # 35 tests
-```
+`YODL_WEBHOOK_SIGNING_SECRET` starts out as the secret from that same example, so the
+walkthrough above needs no setup. Anyone can read it, and so anyone can sign with it.
+With `NODE_ENV=production` the server refuses to start until you set your own. Many
+hosts set `NODE_ENV` for you, but check that yours does.
+
+### Who may call what (`apps/api/src/lib/access.ts`)
+
+The server is on the network, so every `/v1` route that touches somebody's data asks
+who is calling before it answers:
+
+| Route | Who gets an answer |
+| --- | --- |
+| `POST /v1/intents`, `GET /v1/wallets/:address/payments`, `GET /v1/payments/:chainId/:txHash`, `/v1/kyc/:wallet/*` | the user whose wallet it is, or the operator |
+| `GET /v1/stats`, `GET /v1/payments`, `GET /v1/payments/unmatched` | the operator |
+| `POST /v1/attestations/email` | the user whose wallet it is |
+
+A **user** sends a Privy access token. `lib/privy.ts` verifies it offline, then reads
+which wallets Privy has linked to that user. The wallet in the URL or the body is
+checked against that list and is never proof on its own.
+
+The **operator** is whoever runs the backend, and sends `NIGHTMARKET_OPERATOR_KEY`.
+It opens every wallet, so it stays on the server and never goes in the app.
+
+Without `PRIVY_APP_ID` and `PRIVY_APP_SECRET` the server still starts, and the first
+row answers 501 to everyone but the operator. Serving everyone instead would make a
+nicer demo and a bad thing to copy.
+
+This proves who is claiming a payment, and the first claim on a hash stands. It
+doesn't prove that their wallet sent it. Before you credit anything of value, look the
+hash up on chain and compare the sender.
 
 ### The theme (`packages/theme`)
 
@@ -306,11 +354,16 @@ EVM address, gives way to the email code.
 and the app passes no `tokenlist`, so Yodl's default list (Solana USDC, USDT and
 SOL included) applies.
 
-A Solana payment reaches the ledger like any other. Its webhook carries
+A payment from the Solana wallet is recorded as an intent like any other, with
 `chainId: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"` and the base58 signature as
-`txHash`. Base58 is case-sensitive, so `canonicalId` in `@nightmarket/shared`
-lowercases `0x` identifiers only, and the intent schema checks a Solana
-signature with `@yodlpay/tokenlists`, the same check Yodl's backend runs.
+`txHash`. It then stays `pending`: Yodl sends no notification for a payment delivered
+on Solana, and one that is delivered on an EVM chain is notified under its
+destination hash. To follow one to the end, an app has to stay on `<YodlPayment>`
+and read `onPaymentDetails`. This one leaves at `submitted`.
+
+Base58 is case-sensitive, so `canonicalId` in `@nightmarket/shared` lowercases `0x`
+identifiers only, and the intent schema checks a Solana signature with
+`@yodlpay/tokenlists`, the same check Yodl's backend runs.
 
 ### Email attestation (`apps/api/src/lib/attestation.ts`)
 
@@ -327,19 +380,23 @@ quoting.
 `sub` is the **wallet**, not the email — that is what makes the token a binding
 rather than two loose attributes, and it is the part people get wrong first.
 
-The email is not the app's to propose. The mobile client posts a wallet address and
-a `Authorization: Bearer <Privy access token>` header and nothing else;
+Neither half of that binding is the app's to assert. The mobile client posts a wallet
+address and a `Authorization: Bearer <Privy access token>` header and nothing else;
 `apps/api/src/lib/privy.ts` verifies that token offline against the JWKS Privy
-publishes for the app, then reads the email Privy has on file for whoever the token
-belongs to. Signing an email the client sent would let any caller assert any address
-for any wallet and skip the very OTP this is bypassing, so there is no code path
-that can — the request schema does not name an email and the resolver has no
-parameter to receive one.
+publishes for the app, then reads the email and the wallets Privy has on file for
+whoever the token belongs to.
+
+- **The email** comes from that record. Signing one the client sent would let any
+  caller assert any address for any wallet and skip the very OTP this is bypassing,
+  so there is no code path that can — the request schema does not name an email and
+  the session lookup has no parameter to receive one.
+- **The wallet** has to be in that record. Otherwise a signed-in user could have their
+  own email attested for a wallet that isn't theirs.
 
 `PRIVY_APP_ID` and `PRIVY_APP_SECRET` are what make that possible. Unset, the route
-declines every request with a 404, which the SDK reads as "no attestation
+declines every request with a 404, which the app hands to the SDK as "no attestation
 available" and the user takes the ordinary OTP. So does a user who signed in by SMS,
-passkey or OAuth and has no email linked at all — `null` is a first-class outcome
+passkey or OAuth and has no email linked at all — a decline is a first-class outcome
 here, not a failure.
 
 ---
@@ -352,9 +409,11 @@ scripts/
   setup-env.mjs seeds both .env files from it; safe to re-run
 apps/
   api/          Hono · webhook receiver, reconciliation, feed, attestation signer
-    src/lib/    signature.ts  store.ts  decimal.ts  attestation.ts  yodl-client.ts
+    src/routes/ webhook.ts  payments.ts  attestation.ts  kyc.ts
+    src/lib/    access.ts  privy.ts  signature.ts  store.ts  decimal.ts
+                attestation.ts  sumsub.ts  seed.ts
     scripts/    send-webhook.ts  generate-keypair.ts
-    test/       43 tests, incl. Yodl's pinned signature vector
+    test/       incl. Yodl's pinned signature vector, and who may call each route
   mobile/       Expo · expo-router
     app/        _layout  index  sign-in
                 (market)/index      ← the scanner; the app
@@ -376,7 +435,7 @@ packages/
 | `pnpm dev` | everything, via Turbo |
 | `pnpm dev:api` / `pnpm dev:mobile` | one at a time |
 | `pnpm typecheck` | all four workspaces |
-| `pnpm test` | API test suite |
+| `pnpm test` | the API's and the app's test suites |
 | `pnpm lint` / `pnpm format` | Biome |
 
 ---
@@ -402,11 +461,11 @@ records, which is what feeds both Privy's `supportedChains` and the Yodl SDK's
 asking the reader to keep them in sync; a disagreement is a payment that dies at
 the chain-switch step.
 
-**TanStack Query owns every read in the app.** The feed, one payment, the stats
-endpoint and the on-chain balance all go through it — there is no second loading
-machine anywhere. It replaced a hand-rolled `useResource` (four pieces of state, a
-three-mode loader, a rule about which failures may blank a screen), which two
-files had to share a type to keep from drifting apart.
+**TanStack Query owns every read in the app.** The feed, one payment and the
+on-chain balance all go through it — there is no second loading machine anywhere.
+It replaced a hand-rolled `useResource` (four pieces of state, a three-mode loader,
+a rule about which failures may blank a screen), which two files had to share a type
+to keep from drifting apart.
 
 Each read is one hook — `useFeed`, `usePayment`, `useBalance` — sitting next to
 the function it calls, with its key and its query function written together in the
@@ -457,3 +516,10 @@ written by hand — both for native surfaces painted before any JavaScript runs.
 - [Yodl React Native SDK](https://docs.yodl.me/sdk/react-native/) · [quickstart](https://docs.yodl.me/sdk/react-native/quickstart) · [Solana wallet](https://docs.yodl.me/sdk/react-native/solana) · [theming](https://docs.yodl.me/sdk/react-native/theming) · [troubleshooting](https://docs.yodl.me/sdk/react-native/troubleshooting)
 - [Payment notifications](https://docs.yodl.me/integrations/notifications) · [Payments API](https://docs.yodl.me/integrations/payments-api) · [Email attestation](https://docs.yodl.me/integrations/email-attestation)
 - [Privy React Native](https://docs.privy.io/basics/react-native/quickstart) · [Expo monorepos](https://docs.expo.dev/guides/monorepos/)
+
+## License
+
+[Business Source License 1.1](./LICENSE.md) © Yodl Verein, the same as the Yodl SDK. You
+can copy and change this code, and run it anywhere that isn't production. Production use
+needs Yodl's approval. Each version becomes MIT four years after its first public
+release.
