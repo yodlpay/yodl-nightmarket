@@ -9,7 +9,7 @@
  * The feed is read from our own backend rather than from Yodl's Payments API
  * directly, because the API secret would have to ship in the bundle to do the
  * latter, and anything holding it can read every payment made through the
- * integration. The backend holds it; the app asks the backend. The balance is
+ * integration. The backend answers for the signed-in user's wallet only. The balance is
  * the one number on this screen that does *not* come from there — see
  * `useBalance`.
  *

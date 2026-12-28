@@ -5,28 +5,28 @@
  *
  *   `GET  /v1/kyc/:wallet`             — where this wallet stands with our tenant
  *   `POST /v1/kyc/:wallet/simulate`    — sandbox stand-in for a real KYC flow
- *   `POST /v1/kyc/:wallet/share-token` — the hand-off the Yodl SDK asks for
+ *   `POST /v1/kyc/:wallet/share-token` — the token that shares it with Yodl
  *
- * The share token is the only piece Yodl ever sees. The SDK requests it through
- * the host app (that's us), passes it to Yodl's backend, and Sumsub copies the
- * verification tenant-to-tenant — no PII transits Nightmarket's or Yodl's
- * servers on the way.
+ * The share token is the only piece Yodl ever sees. Your backend sends it to Yodl
+ * together with the user's email address, and Sumsub copies the verification
+ * tenant-to-tenant — no PII transits Nightmarket's or Yodl's servers on the way.
+ * That last request is not in this demo, so the token goes back to the caller:
+ * https://docs.yodl.me/integrations/kyc-sharing
  *
- * There is no session auth here, deliberately: the rest of this demo API trusts
- * the wallet address the app supplies, and these routes follow suit. A real host
- * wallet must key this off its session instead, because a share token lets
- * whoever redeems it *become this KYC'd person* at the recipient. That is a
- * bigger prize than a payment feed.
+ * Every route here first checks that the wallet is the caller's. A share token lets
+ * whoever redeems it *become this KYC'd person* at the recipient, which is a bigger
+ * prize than a payment feed.
  */
 
 import { type Context, Hono } from 'hono';
 import { isAddress } from 'viem';
+import type { Access } from '../lib/access';
 import { SumsubApiError, type SumsubKycClient } from '../lib/sumsub';
 
 /** externalUserId in *our* Sumsub tenant. Prefixed so demo applicants are unmistakable. */
 const externalUserId = (wallet: string) => `nightmarket-${wallet.toLowerCase()}`;
 
-export function kycRoutes(sumsub: SumsubKycClient | null) {
+export function kycRoutes(sumsub: SumsubKycClient | null, access: Access) {
   const app = new Hono();
 
   /**
@@ -40,18 +40,19 @@ export function kycRoutes(sumsub: SumsubKycClient | null) {
     return sumsub;
   };
 
-  const requireWallet = (c: Context): string | Response => {
+  /** The wallet in the URL, once we know it is an address and the caller's own. */
+  const requireWallet = async (c: Context): Promise<string | Response> => {
     const wallet = c.req.param('wallet');
     if (!wallet || !isAddress(wallet, { strict: false })) {
       return c.json({ error: 'Invalid wallet address' }, 400);
     }
-    return wallet;
+    return (await access.refuseWallet(c, wallet)) ?? wallet;
   };
 
   app.get('/:wallet', async (c) => {
     const kyc = requireClient(c);
     if (kyc instanceof Response) return kyc;
-    const wallet = requireWallet(c);
+    const wallet = await requireWallet(c);
     if (wallet instanceof Response) return wallet;
 
     return c.json(await kyc.getStatus(externalUserId(wallet)));
@@ -72,7 +73,7 @@ export function kycRoutes(sumsub: SumsubKycClient | null) {
   app.post('/:wallet/simulate', async (c) => {
     const kyc = requireClient(c);
     if (kyc instanceof Response) return kyc;
-    const wallet = requireWallet(c);
+    const wallet = await requireWallet(c);
     if (wallet instanceof Response) return wallet;
 
     try {
@@ -85,14 +86,14 @@ export function kycRoutes(sumsub: SumsubKycClient | null) {
   });
 
   /**
-   * Mint the single-use share token the Yodl SDK's KYC callback resolves with.
+   * Mint the single-use share token that Yodl redeems.
    * Only an approved applicant can donate — Sumsub enforces this too, but
    * answering 409 here keeps the failure legible to the app.
    */
   app.post('/:wallet/share-token', async (c) => {
     const kyc = requireClient(c);
     if (kyc instanceof Response) return kyc;
-    const wallet = requireWallet(c);
+    const wallet = await requireWallet(c);
     if (wallet instanceof Response) return wallet;
 
     const status = await kyc.getStatus(externalUserId(wallet));

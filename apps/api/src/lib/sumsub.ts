@@ -2,11 +2,11 @@
  * The Sumsub side of Reusable KYC, with Nightmarket in the donor role.
  *
  * The flow this enables: a Nightmarket user has already passed KYC with *our*
- * Sumsub tenant. When they open the Yodl SDK, Yodl needs its own verification —
- * but Sumsub can copy ours instead of making the user photograph their passport
- * again. The handshake is a **share token**: single-use, short-lived, minted by
- * us (the donor) *for* Yodl's Sumsub tenant (`forClientId`), redeemed by Yodl's
- * backend, which imports the applicant and re-runs checks against its own level.
+ * Sumsub tenant. Yodl needs its own verification — but Sumsub can copy ours
+ * instead of making the user photograph their passport again. The handshake is a
+ * **share token**: single-use, short-lived, minted by us (the donor) *for* Yodl's
+ * Sumsub tenant (`forClientId`), redeemed by Yodl's backend, which imports the
+ * applicant and re-runs checks against its own level.
  * https://docs.sumsub.com/docs/reusable-kyc-share
  *
  * Every request is signed the same way: `HMAC-SHA256(ts + METHOD + path + body)`
@@ -87,9 +87,9 @@ export class SumsubKycClient {
 
   /**
    * Mint a share token for an approved applicant. The token is the entire
-   * hand-off: it goes to the app, the app gives it to the Yodl SDK, the SDK
-   * posts it to Yodl's backend. We never see the redemption — Sumsub tells the
-   * dashboard via `applicantShareTokenConsumed` if anyone cares to look.
+   * hand-off: your backend posts it to Yodl's, with the user's email address. We
+   * never see the redemption — Sumsub tells the dashboard via
+   * `applicantShareTokenConsumed` if anyone cares to look.
    */
   async createShareToken(applicantId: string): Promise<{ token: string; forClientId: string }> {
     const response = await this.#request('POST', '/resources/accessTokens/shareToken', {

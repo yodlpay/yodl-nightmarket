@@ -16,15 +16,17 @@
  * consume `UseQueryResult` directly: `data`, `error`, `isLoading` for the first
  * load, `isRefetching` for a pull, `refetch` to ask again.
  *
- * `useStats` still has no caller: the activity screen's reconciliation ledger
- * moved to per-payment attribution on the detail screen. It stays because it is
- * one hook over an endpoint that still exists, and deleting a working reader to
- * satisfy a lint rule is how the next screen that wants it gets a hand-rolled
- * fetch instead.
+ * Each read asks Privy for the access token inside its query function rather than
+ * holding one: `getAccessToken` refreshes a token that is about to expire, and the
+ * detail screen polls for longer than a held one could be trusted.
+ *
+ * There is no hook for `/v1/stats`. It is the whole integration's numbers, so the
+ * API gives it to the operator and not to a user of the app.
  */
 
 import type { NightmarketPayment } from '@nightmarket/shared';
 import { isTerminalState, pendingPayment } from '@nightmarket/shared';
+import { usePrivy } from '@privy-io/expo';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { BALANCE_KEY } from '~/wallet/useBalance';
@@ -56,11 +58,14 @@ const POLL_GIVE_UP_MS = 300_000;
  * from it with nothing to keep in step by hand.
  */
 export function useFeed(address: string | null) {
+  const { getAccessToken } = usePrivy();
+
   return useInfiniteQuery({
     queryKey: FEED_KEY(address),
     // Only ever called with an address: `enabled` is what guarantees it, and a
     // wallet that has not connected is not an error, just nothing to read yet.
-    queryFn: ({ pageParam }) => api.walletPayments(address as string, pageParam),
+    queryFn: async ({ pageParam }) =>
+      api.walletPayments(address as string, await getAccessToken(), pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
     enabled: address !== null,
@@ -115,10 +120,11 @@ export function usePayment(chainId: string | undefined, txHash: string | undefin
   // keeps a screen mounted under whatever was pushed over it — so the screen's
   // own focus is what decides whether there is a poll at all.
   const focused = useIsScreenFocused();
+  const { getAccessToken } = usePrivy();
 
   const query = useQuery({
     queryKey: PAYMENT_KEY(chainId, txHash),
-    queryFn: () => api.payment(chainId as string, txHash as string),
+    queryFn: async () => api.payment(chainId as string, txHash as string, await getAccessToken()),
     enabled: Boolean(chainId && txHash),
     // Recomputed from the latest data on every tick, which is how the poll stops
     // once the state can no longer change — no second piece of state, and no
@@ -185,10 +191,6 @@ export function seedPendingPayment({
   const payment = pendingPayment({ chainId, txHash, wallet, intentAt: new Date().toISOString() });
 
   queryClient.setQueryData(PAYMENT_KEY(chainId, txHash), payment);
-}
-
-export function useStats() {
-  return useQuery({ queryKey: ['stats'], queryFn: () => api.stats() });
 }
 
 function pollIntervalFor(payment: NightmarketPayment | undefined): number | false {

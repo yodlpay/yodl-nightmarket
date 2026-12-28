@@ -4,14 +4,19 @@
  * Responses are parsed through the same Zod schemas the server validates against,
  * so a contract drift surfaces here as a parse error naming the field rather than
  * three screens later as `undefined is not an object`.
+ *
+ * Every call takes the caller's Privy access token, because the API answers a user
+ * about their own wallets only. The token is passed in rather than read here: this
+ * module is a plain one and `getAccessToken` is a hook's, so the hooks fetch it per
+ * call and the client stays free of React and of Privy both.
  */
 
-import type { CreateIntent, NightmarketPayment, PaymentPage, Stats } from '@nightmarket/shared';
+import type { CreateIntent, NightmarketPayment, PaymentPage } from '@nightmarket/shared';
 import {
+  errorSchema,
   nightmarketPaymentSchema,
   paymentPageSchema,
   routes,
-  statsSchema,
 } from '@nightmarket/shared';
 import { env } from '~/env';
 import { debug, redactToken } from '~/lib/log';
@@ -29,12 +34,18 @@ export class ApiError extends Error {
 /** Long enough for a cold serverless start, short enough that a pull-to-refresh ends. */
 const TIMEOUT_MS = 10_000;
 
-async function request(path: string, init?: RequestInit): Promise<unknown> {
+/** `null` while Privy has no session. The API answers that with a 401, in words. */
+type AccessToken = string | null;
+
+async function request(path: string, token: AccessToken, init?: RequestInit): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(`${env.apiUrl}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (cause) {
@@ -50,8 +61,12 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
   }
 
   if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new ApiError(response.status, body || `API responded ${response.status}`);
+    // The message ends up on screen, so it is the API's sentence and not its JSON.
+    const body = errorSchema.safeParse(await response.json().catch(() => null));
+    throw new ApiError(
+      response.status,
+      body.success ? body.data.error : `API responded ${response.status}`,
+    );
   }
 
   return response.json();
@@ -66,8 +81,8 @@ export const api = {
    * payment itself is already in flight and unaffected — the only consequence is
    * that the delivery arrives with nothing to match and lands as `unmatched`.
    */
-  async recordIntent(input: CreateIntent): Promise<void> {
-    await request(routes.intents, { method: 'POST', body: JSON.stringify(input) });
+  async recordIntent(input: CreateIntent, token: AccessToken): Promise<void> {
+    await request(routes.intents, token, { method: 'POST', body: JSON.stringify(input) });
   },
 
   /**
@@ -79,9 +94,15 @@ export const api = {
    * user scrolls shifts every offset by one and would show them a row twice;
    * it does not move a cursor.
    */
-  async walletPayments(address: string, cursor?: string | null): Promise<PaymentPage> {
+  async walletPayments(
+    address: string,
+    token: AccessToken,
+    cursor?: string | null,
+  ): Promise<PaymentPage> {
     const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-    return paymentPageSchema.parse(await request(`${routes.walletPayments(address)}${query}`));
+    return paymentPageSchema.parse(
+      await request(`${routes.walletPayments(address)}${query}`, token),
+    );
   },
 
   /**
@@ -91,14 +112,10 @@ export const api = {
    * `ApiError` with `status === 404` — which is what lets the detail screen tell
    * "we have never heard of this" apart from "the backend is unreachable". The
    * two deserve different screens and the status code is the only thing that
-   * separates them.
+   * separates them. Somebody else's payment is a 404 too.
    */
-  async payment(chainId: string, txHash: string): Promise<NightmarketPayment> {
-    return nightmarketPaymentSchema.parse(await request(routes.payment(chainId, txHash)));
-  },
-
-  async stats(): Promise<Stats> {
-    return statsSchema.parse(await request(routes.stats));
+  async payment(chainId: string, txHash: string, token: AccessToken): Promise<NightmarketPayment> {
+    return nightmarketPaymentSchema.parse(await request(routes.payment(chainId, txHash), token));
   },
 
   /**
@@ -106,10 +123,8 @@ export const api = {
    *
    * The body names a wallet and nothing else. The email is not ours to propose —
    * the backend verifies the Privy access token on the `Authorization` header and
-   * signs the address Privy has on file for whoever that token belongs to. The
-   * token is passed in rather than read here because this module is a plain one
-   * and `getAccessToken` is a hook; threading it down from `useEmailAttestation`
-   * keeps the client free of React and of Privy both.
+   * signs the address Privy has on file for whoever that token belongs to, if the
+   * wallet is theirs.
    *
    * Returns `null` on any failure — a missing attestation is a normal outcome
    * that costs the user one extra screen, never an error worth interrupting a

@@ -31,6 +31,9 @@ const server = serve({ fetch: app.fetch, port: env.PORT, hostname: '0.0.0.0' }, 
   console.log(`  │  http://localhost:${info.port}`);
   console.log(`  │  integration  ${env.YODL_INTEGRATION_ADDRESS}`);
   console.log(`  │  webhook      POST /webhooks/yodl`);
+  console.log(
+    `  │  sign-in      ${env.PRIVY_APP_ID && env.PRIVY_APP_SECRET ? 'Privy' : 'off, PRIVY_APP_ID or PRIVY_APP_SECRET is unset'}`,
+  );
   console.log(`  │  store        ${env.NIGHTMARKET_DATA_FILE} (${store.size} payments)`);
   console.log('  └──────────────────────────────────────────────────');
   console.log('');

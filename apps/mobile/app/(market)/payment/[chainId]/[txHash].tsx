@@ -63,15 +63,16 @@ const COPIED_MS = 1_600;
 /**
  * What the attribution field means, said in a sentence rather than as a counter.
  *
- * `unmatched` is not reachable from the feed — `/v1/wallets/:address/payments`
- * returns only this wallet's `matched` and `pending` rows — but this route takes
- * its identity from the URL and is therefore reachable by deep link. A branch
- * that renders the honest sentence costs one line; the alternative is a screen
- * that silently claims our app sent something it did not.
+ * `unmatched` should not get here: the API gives an app user their own wallets'
+ * payments, and an unmatched one has no wallet. A branch that renders the honest
+ * sentence costs one line; the alternative, if that ever changes, is a screen that
+ * silently claims our app sent something it did not.
  */
 const ATTRIBUTION: Record<Attribution, string> = {
   matched: 'This app sent this payment and Yodl confirmed it.',
-  pending: "This app sent this payment. Yodl hasn't indexed it yet.",
+  // "Yet" would be a promise: a payment that crossed chains or was delivered on
+  // Solana never gets a notification this backend can match.
+  pending: 'This app sent this payment. No confirmation from Yodl has matched it.',
   unmatched:
     'This arrived claiming our integration address, but no transaction this app sent matches it.',
 };
@@ -119,16 +120,19 @@ export default function PaymentDetail() {
 /**
  * A seeded record renders the same whether the backend answered or never picked
  * up, so this says which. A 404 means we reached it and the intent never landed,
- * which is a different sentence from not reaching it at all.
+ * which is a different sentence from not reaching it at all. Any other answer is the
+ * API refusing, and its own sentence says why.
  */
 function StaleNotice({ error }: { error: Error }) {
-  const unrecorded = error instanceof ApiError && error.status === 404;
+  const status = error instanceof ApiError ? error.status : 0;
 
   return (
     <Txt variant="small" tone="muted">
-      {unrecorded
+      {status === 404
         ? "The backend hasn't recorded this payment yet, so this may not fill in. The transaction itself is unaffected."
-        : 'Not reaching the backend right now, so this may be behind.'}
+        : status === 0
+          ? 'Not reaching the backend right now, so this may be behind.'
+          : `This may be behind. The backend says: ${error.message}`}
     </Txt>
   );
 }
